@@ -1,0 +1,17 @@
+# Dependencies
+node_modules/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Authentication cookies
+server/cookies*.txt
+
+# Build files
+dist/
+build/
+
+# macOS
+.DS_Store
