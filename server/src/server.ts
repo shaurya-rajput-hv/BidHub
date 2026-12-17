@@ -6,10 +6,7 @@ import { env } from "./config/env.js";
 import { createControlConnection } from "./infrastructure/database/control-connection.js";
 import { openAllConnections } from "./infrastructure/database/create-pool.js";
 import { bidPool, connection, readPool } from "./infrastructure/database/db.js";
-import {
-  joinAuctionRoom,
-  joinBidderRoom,
-} from "./infrastructure/sockets/auction-room.js";
+import { joinAuctionRoom } from "./infrastructure/sockets/auction-room.js";
 import { createAuctionUpdates } from "./infrastructure/sockets/auction-updates.js";
 import { authenticateSocket } from "./infrastructure/sockets/socket-auth.middleware.js";
 import {
@@ -69,7 +66,6 @@ async function startServer() {
   io.use(authenticateSocket);
   io.on("connection", (socket) => {
     joinAuctionRoom(socket, auction.id);
-    joinBidderRoom(socket);
 
     console.log("Socket connected:", socket.id, "User:", socket.data.userId);
     socket.on("disconnect", () => {

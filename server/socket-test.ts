@@ -16,10 +16,6 @@ socket.on("connect_error", (error) => {
   console.log("CONNECTION REJECTED:", error.message);
 });
 
-socket.on("bid:accepted", (data) => {
-  console.log("BID ACCEPTED EVENT:", data);
-});
-
 socket.on("auction:update", (data) => {
   console.log("AUCTION UPDATE:", data);
 });
@@ -30,14 +26,6 @@ socket.on("auction:status", (data) => {
 
 socket.on("auction:closed", (data) => {
   console.log("AUCTION CLOSED:", data);
-});
-
-socket.on("bid:result", (data) => {
-  console.log("PERSONAL BID RESULT:", data);
-});
-
-socket.on("bid:outbid", (data) => {
-  console.log("OUTBID NOTIFICATION:", data);
 });
 
 socket.on("disconnect", (reason) => {
