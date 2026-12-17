@@ -99,6 +99,10 @@ async function startServer() {
   const httpServer = createServer(
     createApp(bids, createAuctionView(auction, state))
   );
+  // Nginx may reuse a connection for up to 60 seconds. Closing it earlier could
+  // lose a bid that is just being sent.
+  httpServer.keepAliveTimeout = 65_000;
+
   // Without Socket.IO's HTTP fallback, whose requests could each reach another
   // server behind Nginx.
   const io = new Server(httpServer, { transports: ["websocket"] });

@@ -15,3 +15,6 @@ build/
 
 # macOS
 .DS_Store
+# Files that Nginx writes while it runs
+nginx/temp/
+nginx/*.pid
