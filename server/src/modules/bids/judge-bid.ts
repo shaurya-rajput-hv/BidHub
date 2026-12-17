@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from "pg";
+import type { BidAnnouncement } from "../auction/auction-state.js";
 
 export interface BidToJudge {
   auctionId: string;
@@ -50,11 +51,9 @@ const JUDGE_BID = `
   saved AS (
     INSERT INTO bids (auction_id, bid_number, user_id, amount, received_at)
     SELECT id, bid_count, $2, $3, $4 FROM won
-  )
-  SELECT
-    bid_count,
-    highest_bid + minimum_increment AS minimum_next_bid,
-    pg_notify('auction_events', json_build_object(
+  ),
+  news AS (
+    SELECT json_build_object(
       'type', 'bid',
       'auctionId', id,
       'bidNumber', bid_count,
@@ -65,8 +64,10 @@ const JUDGE_BID = `
         'id', $2::uuid,
         'name', (SELECT name FROM users WHERE id = $2::uuid)
       )
-    )::text)
-  FROM won`;
+    )::text AS announcement
+    FROM won
+  )
+  SELECT announcement, pg_notify('auction_events', announcement) FROM news`;
 
 // Explain a rejection. It uses the same rules as the statement above.
 const FIND_REJECTION_REASON = `
@@ -89,9 +90,11 @@ const FIND_REJECTION_REASON = `
 
 const MAX_ATTEMPTS = 5;
 
+// onAccepted gets the same news that PostgreSQL announces, without the wait.
 export async function judgeBid(
   db: Pool | PoolClient,
-  bid: BidToJudge
+  bid: BidToJudge,
+  onAccepted?: (news: BidAnnouncement) => void
 ): Promise<BidOutcome> {
   const values = [
     bid.auctionId,
@@ -103,16 +106,18 @@ export async function judgeBid(
 
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const judged = await db.query({ name: "judge-bid", text: JUDGE_BID, values });
-    const accepted = judged.rows[0];
 
-    if (accepted) {
+    if (judged.rows[0]) {
+      const news = JSON.parse(judged.rows[0].announcement) as BidAnnouncement;
+
+      onAccepted?.(news);
       return {
         status: "ACCEPTED",
         amount: bid.amount,
         highestBid: bid.amount,
-        minimumNextBid: Number(accepted.minimum_next_bid),
+        minimumNextBid: news.minimumNextBid,
         leadingBidderId: bid.userId,
-        bidCount: Number(accepted.bid_count),
+        bidCount: news.bidNumber,
       };
     }
 

@@ -33,6 +33,7 @@ async function startServer() {
     throw new Error("No auction found. Run `npm run db:setup` on a new database.");
   }
 
+  const state = createAuctionState();
   const updates = createAuctionUpdates((update) =>
     broadcastAuctionUpdate(auction.id, update)
   );
@@ -42,7 +43,7 @@ async function startServer() {
   const control = createControlConnection({
     config: connection,
     auctionId: auction.id,
-    state: createAuctionState(),
+    state,
     onBid: updates.addBid,
     onRead: updates.catchUp,
   });
@@ -55,6 +56,7 @@ async function startServer() {
       startTime: auction.start_time,
       endTime: auction.end_time,
     },
+    state,
   });
 
   // Express and Socket.IO share one HTTP server.

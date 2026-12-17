@@ -1,5 +1,6 @@
 import type { Pool } from "pg";
 import { isTemporaryDatabaseError } from "../../infrastructure/database/temporary-error.js";
+import type { AuctionStateCopy } from "../auction/auction-state.js";
 import { judgeBid, type BidOutcome, type BidToJudge } from "./judge-bid.js";
 
 // The times never change, so they are read once when the server starts.
@@ -31,6 +32,7 @@ interface WaitingBid {
 export interface BidServiceOptions {
   pool: Pool;
   auction: BiddingWindow;
+  state: AuctionStateCopy; // this server's copy of the price
   maxJudging?: number;
   maxWaiting?: number;
   retryForMs?: number;
@@ -52,6 +54,7 @@ export function checkArrival(
 export function createBidService({
   pool,
   auction,
+  state,
   maxJudging = pool.options.max,
   maxWaiting = 10_000,
   retryForMs = 15_000,
@@ -64,15 +67,13 @@ export function createBidService({
 
   function placeBid(bid: NewBid): Promise<BidReply> {
     const refusal = checkArrival(auction, bid.receivedAt);
+    const refused: BidReply | null = refusal
+      ? { status: "REJECTED", reason: refusal, amount: bid.amount }
+      : rejectIfTooLow(bid); // check 1
 
-    if (refusal) {
-      const reply: BidReply = {
-        status: "REJECTED",
-        reason: refusal,
-        amount: bid.amount,
-      };
-      logUnlessAccepted(bid, reply);
-      return Promise.resolve(reply);
+    if (refused) {
+      logUnlessAccepted(bid, refused);
+      return Promise.resolve(refused);
     }
 
     return new Promise((resolve) => {
@@ -103,11 +104,39 @@ export function createBidService({
     });
   }
 
+  // Uses this server's copy of the price, which can be a moment old. The price
+  // only rises, so a bid that is too low for an old price is too low for the
+  // real one. A bid that looks high enough still has to be judged.
+  function rejectIfTooLow(bid: NewBid): BidReply | null {
+    const known = state.get();
+
+    if (!known || bid.amount >= known.minimumNextBid) return null;
+
+    return {
+      status: "REJECTED",
+      reason: "BID_TOO_LOW",
+      amount: bid.amount,
+      highestBid: known.highestBid,
+      minimumNextBid: known.minimumNextBid,
+      leadingBidderId: known.leadingBidder?.id ?? null,
+      bidCount: known.bidCount,
+    };
+  }
+
   function judgeNext() {
     for (const entry of waiting) {
       if (judging.size >= maxJudging) return;
 
       waiting.delete(entry);
+
+      // Check 2: the price may have risen while this bid was waiting.
+      const tooLow = rejectIfTooLow(entry.bid);
+
+      if (tooLow) {
+        entry.reply(tooLow);
+        continue;
+      }
+
       judging.add(entry);
 
       void judgeUntilAnswered(entry).then((reply) => {
@@ -126,7 +155,12 @@ export function createBidService({
   }: WaitingBid): Promise<BidReply> {
     for (let attempt = 1; ; attempt++) {
       try {
-        const outcome = await judgeBid(pool, { ...bid, auctionId: auction.id });
+        // Update the copy at once, so the next waiting bid sees the new price.
+        const outcome = await judgeBid(
+          pool,
+          { ...bid, auctionId: auction.id },
+          state.applyBid
+        );
 
         // An earlier attempt may have been saved just before the connection
         // broke. Then this attempt is refused, but the bid was accepted.
