@@ -1,5 +1,7 @@
 
-import bcrypt from "bcryptjs";
+// The native package checks passwords on background threads, so logins do not
+// hold up bids on the main thread.
+import bcrypt from "bcrypt";
 
 // Hash passwords before storing them in the database.
 export async function hashPassword(password: string): Promise<string> {

@@ -7,7 +7,7 @@ import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import pg from "pg";
-import bcrypt from "bcryptjs";
+import bcrypt from "bcrypt";
 
 // Separate schema, API, and browser origin; never reopen the normal auction.
 const schema = "demo_" + randomUUID().replaceAll("-", "");

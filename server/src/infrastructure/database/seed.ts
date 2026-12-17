@@ -1,5 +1,5 @@
 
-import bcrypt from "bcryptjs";
+import bcrypt from "bcrypt";
 import { pool } from "./db.js";
 
 // Fixed credentials for local BidHub demo accounts.
