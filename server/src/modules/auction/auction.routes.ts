@@ -1,15 +1,20 @@
 import { Router, type Response } from "express";
-import { getAuctionController } from "./auction.controller.js";
 import { authenticate, requireRole } from "../../middleware/auth.middleware.js";
 import type { AuthenticatedRequest } from "../auth/auth.types.js";
 import { createBidHistory } from "./bid-history.js";
 import { endAuctionNow } from "./auction.repository.js";
+import type { GetAuctionView } from "./auction.service.js";
 
-export function createAuctionRoutes(auctionId: string) {
+export function createAuctionRoutes(
+  auctionId: string,
+  getAuctionView: GetAuctionView
+) {
   const router = Router();
 
   // Anyone can see the auction and its history.
-  router.get("/", getAuctionController);
+  router.get("/", async (_req, res) => {
+    res.json({ auction: await getAuctionView() });
+  });
   router.get("/:id/bids", createBidHistory(auctionId));
 
   // End bidding early. The servers then close the auction just as they do at the

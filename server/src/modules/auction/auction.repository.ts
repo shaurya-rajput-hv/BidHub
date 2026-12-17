@@ -26,25 +26,6 @@ export async function findAuction() {
   return result.rows[0] ?? null;
 }
 
-// Fetch accepted bids, newest first.
-export async function findBidHistory(auctionId: string) {
-  const result = await readPool.query(
-    `SELECT
-       b.bid_number,
-       b.amount,
-       b.received_at,
-       u.id AS bidder_id,
-       u.name AS bidder_name
-     FROM bids b
-     JOIN users u ON u.id = b.user_id
-     WHERE b.auction_id = $1
-     ORDER BY b.bid_number DESC`,
-    [auctionId]
-  );
-
-  return result.rows;
-}
-
 // Start bidding at the start time and finish it at the end time. Every server
 // may try. The row lock lets one succeed, and the announcement tells the rest.
 // Bids that arrived on time are still judged after bidding has finished.

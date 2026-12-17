@@ -94,8 +94,10 @@ test("two people bid, and each reply is the final result", async () => {
     assert.equal(auction.currentPrice, 60_000);
     assert.equal(auction.minimumNextBid, 60_100);
     assert.equal(auction.leadingBidder.name, "Bidder Two");
+    assert.equal(auction.bidCount, 2);
+    const history = await (await fetch(`${server.url}/auction/${auction.id}/bids`)).json();
     assert.deepEqual(
-      auction.bidHistory.map((bid: Record<string, any>) => [
+      history.bids.map((bid: Record<string, any>) => [
         bid.bidNumber,
         bid.bidder.name,
         bid.amount,
@@ -303,7 +305,7 @@ test("the token decides who may bid, and nobody can change their own role", asyn
       401
     );
 
-    assert.equal((await getAuction(server)).bidHistory.length, 0);
+    assert.equal((await getAuction(server)).bidCount, 0);
     assert.equal((await bid(alice)).body.status, "ACCEPTED");
   } finally {
     await server.stop();

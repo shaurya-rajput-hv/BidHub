@@ -29,10 +29,11 @@ function describe(reply: BidReply) {
 }
 
 export default function AuctionPage() {
-  const { auction, error } = useAuction();
+  const { auction, bids, connected, error, hasOlder, showOlder } = useAuction();
   const { user } = useAuth();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [accepted, setAccepted] = useState<number | null>(null); // my last accepted amount
 
   async function bid(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -43,10 +44,14 @@ export default function AuctionPage() {
     if (confirmSelfOutbid && !window.confirm("You already lead. Raise your own bid?")) return;
     setBusy(true);
     setMessage("");
+    setAccepted(null);
     try {
       const reply = await placeBid(amount, confirmSelfOutbid);
       setMessage(describe(reply));
-      if (reply.status === "ACCEPTED") form.reset();
+      if (reply.status === "ACCEPTED") {
+        setAccepted(reply.amount);
+        form.reset();
+      }
     } catch (err) {
       // After a server error or a lost reply, the bid may still have been saved.
       setMessage(err instanceof ApiError && err.status < 500 ? err.message :
@@ -56,6 +61,8 @@ export default function AuctionPage() {
 
   if (!auction) return <main role="status">{error || "Loading auction…"}</main>;
   const isAuctioneer = user?.role === "AUCTIONEER";
+  const outbid = accepted !== null && auction.currentPrice > accepted &&
+    auction.leadingBidder?.id !== user?.id;
   async function endAuction(id: string) {
     if (!window.confirm("End bidding now and finalize the winner?")) return;
     setBusy(true);
@@ -67,13 +74,13 @@ export default function AuctionPage() {
     } finally { setBusy(false); }
   }
   return <main>
-    <small>{auction.status} · {error || "Updates every 2 seconds"}</small>
+    <small>{auction.status} · {error || (connected ? "Live updates" : "Updates every 2 seconds")}</small>
     <h1>{auction.title}</h1>
     <p>{auction.description}</p>
     <dl>
       <div><dt>Current price</dt><dd>{money(auction.currentPrice)}</dd></div>
       <div><dt>Leading bidder</dt><dd>{auction.leadingBidder?.name ?? "No bids yet"}</dd></div>
-      <div><dt>Ends</dt><dd>{new Date(auction.countdown.endTime).toLocaleString()}</dd></div>
+      <div><dt>Ends</dt><dd>{new Date(auction.endTime).toLocaleString()}</dd></div>
     </dl>
     {auction.status === "LIVE" && isAuctioneer && <button disabled={busy} onClick={() => void endAuction(auction.id)}>End auction</button>}
     {auction.status === "FINALIZING" && <p role="status">Bidding ended. Working out the result…</p>}
@@ -87,13 +94,14 @@ export default function AuctionPage() {
         <button disabled={busy || !!error}>{busy ? "Placing bid…" : "Place bid"}</button>
       </form>
     </section>}
-    <p role="status">{message}</p>
+    <p role="status">{outbid ? `You were outbid. The price is now ${money(auction.currentPrice)}.` : message}</p>
     <section><h2>Recent bids</h2>
-      {auction.bidHistory.length === 0 ? <p>No bids yet.</p> : <ul>
-        {auction.bidHistory.slice(0, 10).map(b => <li className="row" key={b.bidNumber}>
+      {bids.length === 0 ? <p>No bids yet.</p> : <ul>
+        {bids.map(b => <li className="row" key={b.bidNumber}>
           <span>{b.bidder.name}</span><strong>{money(b.amount)}</strong>
         </li>)}
       </ul>}
+      {hasOlder && <button onClick={() => void showOlder()}>Show older bids</button>}
     </section>
   </main>;
 }

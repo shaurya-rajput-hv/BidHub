@@ -19,6 +19,7 @@ import {
 import { startAuctionScheduler } from "./modules/auction/auction-scheduler.service.js";
 import { createAuctionState } from "./modules/auction/auction-state.js";
 import { findAuction } from "./modules/auction/auction.repository.js";
+import { createAuctionView } from "./modules/auction/auction.service.js";
 import { createBidService } from "./modules/bids/bid.service.js";
 
 // PostgreSQL's codes for a missing table and a missing column.
@@ -95,7 +96,9 @@ async function startServer() {
   });
 
   // Express and Socket.IO share one HTTP server.
-  const httpServer = createServer(createApp(bids));
+  const httpServer = createServer(
+    createApp(bids, createAuctionView(auction, state))
+  );
   // Without Socket.IO's HTTP fallback, whose requests could each reach another
   // server behind Nginx.
   const io = new Server(httpServer, { transports: ["websocket"] });

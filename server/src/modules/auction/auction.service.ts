@@ -1,67 +1,49 @@
+import type { AuctionState, AuctionStateCopy } from "./auction-state.js";
+import { findAuction } from "./auction.repository.js";
 
-import {
-  findAuction,
-  findBidHistory,
-} from "./auction.repository.js";
+type AuctionRow = NonNullable<Awaited<ReturnType<typeof findAuction>>>;
 
-// Fetch auction details and calculate its display values.
-export async function getAuctionDetails() {
-  const auction = await findAuction();
-
-  if (!auction) {
-    return null;
-  }
-
-  const bidHistory = await findBidHistory(auction.id);
-
-  const currentPrice =
-    auction.highest_bid ?? auction.starting_price;
-
-  const minimumNextBid =
-    auction.highest_bid === null
-      ? auction.starting_price
-      : Number(auction.highest_bid) +
-        Number(auction.minimum_increment);
-
-  const serverTime = new Date();
-  const endTime = new Date(auction.end_time);
-
-  const remainingMilliseconds = Math.max(
-    0,
-    endTime.getTime() - serverTime.getTime()
-  );
+function readState(row: AuctionRow): AuctionState {
+  const highestBid = row.highest_bid === null ? null : Number(row.highest_bid);
 
   return {
-    id: auction.id,
-    title: auction.title,
-    description: auction.description,
-    imageUrl: auction.image_url,
-
-    currentPrice: Number(currentPrice),
-    leadingBidder: auction.leading_bidder_id
-      ? {
-          id: auction.leading_bidder_id,
-          name: auction.leading_bidder_name,
-        }
+    status: row.status,
+    endTime: row.end_time,
+    bidCount: Number(row.bid_count),
+    highestBid,
+    minimumNextBid:
+      highestBid === null
+        ? Number(row.starting_price)
+        : highestBid + Number(row.minimum_increment),
+    leadingBidder: row.leading_bidder_id
+      ? { id: row.leading_bidder_id, name: row.leading_bidder_name }
       : null,
-
-    status: auction.status,
-    minimumNextBid: Number(minimumNextBid),
-
-    countdown: {
-      serverTime: serverTime.toISOString(),
-      endTime: endTime.toISOString(),
-      remainingMilliseconds,
-    },
-
-    bidHistory: bidHistory.map((bid) => ({
-      bidNumber: Number(bid.bid_number),
-      amount: Number(bid.amount),
-      bidder: {
-        id: bid.bidder_id,
-        name: bid.bidder_name,
-      },
-      receivedAt: bid.received_at,
-    })),
   };
 }
+
+// The auction as the page sees it. Title and description never change, so they
+// come from the row that was read at the start.
+export function createAuctionView(row: AuctionRow, state: AuctionStateCopy) {
+  return async function getAuctionView() {
+    let current = state.get();
+
+    // Without a known price, for example while reconnecting, ask PostgreSQL.
+    if (!current) current = readState((await findAuction()) ?? row);
+
+    return {
+      id: row.id as string,
+      title: row.title as string,
+      description: row.description as string | null,
+      imageUrl: row.image_url as string | null,
+      status: current.status,
+      startTime: row.start_time as Date,
+      endTime: current.endTime,
+      currentPrice: current.highestBid ?? current.minimumNextBid,
+      minimumNextBid: current.minimumNextBid,
+      leadingBidder: current.leadingBidder,
+      bidCount: current.bidCount,
+    };
+  };
+}
+
+export type GetAuctionView = ReturnType<typeof createAuctionView>;

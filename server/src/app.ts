@@ -5,11 +5,12 @@ import { errorHandler } from "./middleware/error-handler.js";
 import cookieParser from "cookie-parser";
 import authRoutes from "./modules/auth/auth.routes.js";
 import { createAuctionRoutes } from "./modules/auction/auction.routes.js";
+import type { GetAuctionView } from "./modules/auction/auction.service.js";
 import { createBidDoor } from "./modules/bids/bid.controller.js";
 import { createBidRoutes } from "./modules/bids/bid.routes.js";
 import type { BidService } from "./modules/bids/bid.service.js";
 
-export function createApp(bids: BidService) {
+export function createApp(bids: BidService, getAuctionView: GetAuctionView) {
   const app = express();
 
   app.use(
@@ -40,7 +41,7 @@ export function createApp(bids: BidService) {
   });
 
   app.use("/auth", authRoutes);
-  app.use("/auction", createAuctionRoutes(bids.auction.id));
+  app.use("/auction", createAuctionRoutes(bids.auction.id, getAuctionView));
   app.use("/bids", createBidRoutes(bids));
 
   app.use(errorHandler);

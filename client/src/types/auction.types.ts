@@ -12,23 +12,33 @@ export interface AuctionBid {
   receivedAt: string;
 }
 
-export interface AuctionCountdown {
-  serverTime: string;
-  endTime: string;
-  remainingMilliseconds: number;
-}
-
 export interface Auction {
   id: string;
   title: string;
-  description: string;
+  description: string | null;
   imageUrl: string | null;
-  currentPrice: number;
-  leadingBidder: AuctionBidder | null;
   status: AuctionStatus;
+  startTime: string;
+  endTime: string;
+  currentPrice: number;
   minimumNextBid: number;
-  countdown: AuctionCountdown;
-  bidHistory: AuctionBid[];
+  leadingBidder: AuctionBidder | null;
+  bidCount: number; // also the number of the newest bid
+}
+
+// WebSocket message "auction:update".
+export interface AuctionUpdate {
+  currentPrice: number;
+  minimumNextBid: number;
+  leadingBidder: AuctionBidder | null;
+  bidCount: number;
+  newBids: AuctionBid[]; // oldest first
+}
+
+// WebSocket message "auction:closed".
+export interface AuctionClosed {
+  winner: AuctionBidder | null;
+  finalPrice: number | null;
 }
 
 export type BidRejectionReason =
@@ -46,4 +56,8 @@ export type BidReply =
 
 export interface AuctionResponse {
   auction: Auction;
+}
+
+export interface BidsResponse {
+  bids: AuctionBid[]; // newest first
 }
