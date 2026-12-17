@@ -3,7 +3,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import EmbeddedPostgres from "embedded-postgres";
-import { Pool } from "pg";
+import { Client, Pool } from "pg";
 
 const USER = "postgres";
 const PASSWORD = "test";
@@ -36,6 +36,29 @@ function findFreePort(): Promise<number> {
       });
     });
   });
+}
+
+// pool.end() can return before its connections have closed. Stopping PostgreSQL
+// at that moment crashes the test process, so wait until they are all gone.
+async function waitForConnectionsToClose(config: TestDatabase["config"]) {
+  const client = new Client(config);
+  await client.connect();
+
+  try {
+    for (let attempt = 0; attempt < 200; attempt++) {
+      const { rows } = await client.query(
+        `SELECT count(*)::int AS open FROM pg_stat_activity
+         WHERE backend_type = 'client backend' AND pid <> pg_backend_pid()`
+      );
+
+      if (rows[0].open === 0) return;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+
+    throw new Error("A test left a database connection open.");
+  } finally {
+    await client.end();
+  }
 }
 
 // Start a private PostgreSQL in a temporary folder. It never reads server/.env,
@@ -76,9 +99,13 @@ export async function startTestDatabase(): Promise<TestDatabase> {
     config,
     pool,
     async stop() {
-      await pool.end();
-      await server.stop();
-      await rm(folder, { recursive: true, force: true });
+      try {
+        await pool.end();
+        await waitForConnectionsToClose(config);
+      } finally {
+        await server.stop();
+        await rm(folder, { recursive: true, force: true });
+      }
     },
   };
 }
