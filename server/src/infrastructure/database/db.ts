@@ -1,7 +1,7 @@
 import { env } from "../../config/env.js";
 import { createPool } from "./create-pool.js";
 
-const connection = {
+export const connection = {
   host: env.DB_HOST,
   port: env.DB_PORT,
   database: env.DB_NAME,

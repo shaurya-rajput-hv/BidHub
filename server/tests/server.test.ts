@@ -217,6 +217,28 @@ test("a script that sends many bids at once gets 10 through", async () => {
   }
 });
 
+test("the server survives losing every database connection", async () => {
+  const server = await startTestServer(db);
+  const dropAll = () =>
+    db.pool.query(
+      `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+       WHERE backend_type = 'client backend' AND pid <> pg_backend_pid()`
+    );
+
+  try {
+    const alice = await server.login(ALICE);
+
+    // 10 for bids, 3 for reads and 1 for listening.
+    assert.equal((await dropAll()).rowCount, 14);
+
+    const bid = await post(server, "/bids", alice, { amount: 50_000 });
+    assert.equal(bid.body.status, "ACCEPTED");
+    assert.match(server.output(), /Control connection lost. Trying again/);
+  } finally {
+    await server.stop();
+  }
+});
+
 test("the token decides who may bid, and nobody can change their own role", async () => {
   const server = await startTestServer(db);
 

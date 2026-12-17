@@ -3,8 +3,9 @@ import { Server } from "socket.io";
 
 import { createApp } from "./app.js";
 import { env } from "./config/env.js";
+import { createControlConnection } from "./infrastructure/database/control-connection.js";
 import { openAllConnections } from "./infrastructure/database/create-pool.js";
-import { bidPool, readPool } from "./infrastructure/database/db.js";
+import { bidPool, connection, readPool } from "./infrastructure/database/db.js";
 import {
   joinAuctionRoom,
   joinBidderRoom,
@@ -12,6 +13,7 @@ import {
 import { authenticateSocket } from "./infrastructure/sockets/socket-auth.middleware.js";
 import { initializeSocketEvents } from "./infrastructure/sockets/socket-events.js";
 import { startAuctionScheduler } from "./modules/auction/auction-scheduler.service.js";
+import { createAuctionState } from "./modules/auction/auction-state.js";
 import { findAuction } from "./modules/auction/auction.repository.js";
 import { createBidService } from "./modules/bids/bid.service.js";
 
@@ -26,6 +28,14 @@ async function startServer() {
   if (!auction) {
     throw new Error("No auction found. Run `npm run db:setup` on a new database.");
   }
+
+  // Hear about every accepted bid, whichever server it was sent to.
+  const control = createControlConnection({
+    config: connection,
+    auctionId: auction.id,
+    state: createAuctionState(),
+  });
+  await control.start();
 
   const bids = createBidService({
     pool: bidPool,
