@@ -10,6 +10,7 @@ import { joinAuctionRoom } from "./infrastructure/sockets/auction-room.js";
 import { createAuctionUpdates } from "./infrastructure/sockets/auction-updates.js";
 import { authenticateSocket } from "./infrastructure/sockets/socket-auth.middleware.js";
 import {
+  broadcastAuctionStatus,
   broadcastAuctionUpdate,
   initializeSocketEvents,
 } from "./infrastructure/sockets/socket-events.js";
@@ -35,14 +36,30 @@ async function startServer() {
     broadcastAuctionUpdate(auction.id, update)
   );
 
-  // Hear about every accepted bid, whichever server it was sent to, and pass it
-  // on to the viewers of this server.
+  let shownStatus = auction.status;
+
+  // Tell viewers once per change, also when the announcement was missed. The
+  // closed auction has its own message.
+  function showStatus(status: string, endTime: Date) {
+    if (status === shownStatus || status === "CLOSED") return;
+
+    shownStatus = status;
+    broadcastAuctionStatus(auction.id, status, endTime);
+    console.log("Auction is now", status);
+  }
+
+  // Hear about every change, whichever server made it, and pass it on to the
+  // viewers of this server.
   const control = createControlConnection({
     config: connection,
     auctionId: auction.id,
     state,
     onBid: updates.addBid,
-    onRead: updates.catchUp,
+    onStatus: (news) => showStatus(news.status, new Date(news.endTime)),
+    onRead: (fresh) => {
+      updates.catchUp(fresh);
+      showStatus(fresh.status, fresh.endTime);
+    },
   });
   await control.start();
 
@@ -73,7 +90,7 @@ async function startServer() {
     });
   });
 
-  startAuctionScheduler(bids);
+  startAuctionScheduler(bids, state);
 
   httpServer.listen(env.PORT, () => {
     console.log(`BidHub server running on port ${env.PORT}`);

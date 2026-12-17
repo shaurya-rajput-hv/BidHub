@@ -18,6 +18,14 @@ export interface BidAnnouncement {
   leadingBidder: { id: string; name: string };
 }
 
+// What PostgreSQL announces when bidding starts or ends. See auction.repository.ts.
+export interface StatusAnnouncement {
+  type: "status";
+  auctionId: string;
+  status: "LIVE" | "FINALIZING";
+  endTime: string; // earlier than planned if the auctioneer ended it
+}
+
 // This server's copy of the auction. It can be a moment behind PostgreSQL, so
 // it must never be used to accept a bid.
 export function createAuctionState() {
@@ -43,6 +51,10 @@ export function createAuctionState() {
         minimumNextBid: bid.minimumNextBid,
         leadingBidder: bid.leadingBidder,
       };
+    },
+
+    applyStatus({ status, endTime }: StatusAnnouncement) {
+      if (state) state = { ...state, status, endTime: new Date(endTime) };
     },
 
     // An old price is worse than no price.

@@ -1,30 +1,23 @@
-import {
-  broadcastAuctionClosed,
-  broadcastAuctionStatus,
-} from "../../infrastructure/sockets/socket-events.js";
+import { broadcastAuctionClosed } from "../../infrastructure/sockets/socket-events.js";
 import type { BidService } from "../bids/bid.service.js";
-import {
-  activateAuctionIfDue,
-  beginFinalizationIfDue,
-  closeAuction,
-} from "./auction.repository.js";
+import type { AuctionStateCopy } from "./auction-state.js";
+import { closeAuction, moveAuctionIfDue } from "./auction.repository.js";
 
-const CHECK_INTERVAL_MS = 1_000;
+const CHECK_INTERVAL_MS = 200;
 
 // Move the auction along: UPCOMING, LIVE, FINALIZING, CLOSED. The status is for
 // display. Whether a bid is on time depends only on when it arrived.
-async function checkAuction(bids: BidService) {
+async function checkAuction(bids: BidService, state: AuctionStateCopy) {
   const auctionId = bids.auction.id;
+  const status = state.get()?.status;
 
-  if (await activateAuctionIfDue(auctionId)) {
-    broadcastAuctionStatus(auctionId, "LIVE");
-    console.log("Auction is now LIVE:", auctionId);
+  // Every server hears about the change through the control connection.
+  if (status === "UPCOMING" || status === "LIVE") {
+    await moveAuctionIfDue(auctionId);
+    return;
   }
 
-  if (await beginFinalizationIfDue(auctionId)) {
-    broadcastAuctionStatus(auctionId, "FINALIZING");
-    console.log("Auction is now FINALIZING:", auctionId);
-  }
+  if (status !== "FINALIZING") return;
 
   // Every bid this server has taken must get its answer before the winner is
   // saved. This works for one server only.
@@ -43,7 +36,10 @@ async function checkAuction(bids: BidService) {
   }
 }
 
-export function startAuctionScheduler(bids: BidService) {
+export function startAuctionScheduler(
+  bids: BidService,
+  state: AuctionStateCopy
+) {
   let running = false;
 
   async function runCheck() {
@@ -51,7 +47,7 @@ export function startAuctionScheduler(bids: BidService) {
     running = true;
 
     try {
-      await checkAuction(bids);
+      await checkAuction(bids, state);
     } catch (error) {
       console.error("Auction check failed:", error);
     } finally {

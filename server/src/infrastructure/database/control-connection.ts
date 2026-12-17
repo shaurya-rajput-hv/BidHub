@@ -5,6 +5,7 @@ import type {
   AuctionState,
   AuctionStateCopy,
   BidAnnouncement,
+  StatusAnnouncement,
 } from "../../modules/auction/auction-state.js";
 
 const LOAD_AUCTION = `
@@ -35,6 +36,7 @@ export interface ControlConnectionOptions {
   auctionId: string;
   state: AuctionStateCopy;
   onBid?: (bid: BidAnnouncement) => void;
+  onStatus?: (news: StatusAnnouncement) => void;
   onRead?: (state: AuctionState) => void; // the real row was read
   serverId?: string;
   heartbeatEveryMs?: number;
@@ -50,6 +52,7 @@ export function createControlConnection({
   auctionId,
   state,
   onBid,
+  onStatus,
   onRead,
   serverId = randomUUID(), // a restarted server has lost its bids, so it is new
   heartbeatEveryMs = 1_000,
@@ -82,11 +85,16 @@ export function createControlConnection({
 
   function handleMessage(payload = "") {
     try {
-      const message = JSON.parse(payload) as BidAnnouncement;
+      const message = JSON.parse(payload) as BidAnnouncement | StatusAnnouncement;
 
-      if (message.type === "bid" && message.auctionId === auctionId) {
+      if (message.auctionId !== auctionId) return;
+
+      if (message.type === "bid") {
         state.applyBid(message);
         onBid?.(message);
+      } else if (message.type === "status") {
+        state.applyStatus(message);
+        onStatus?.(message);
       }
     } catch (error) {
       console.error("Ignored an unreadable database message:", error);

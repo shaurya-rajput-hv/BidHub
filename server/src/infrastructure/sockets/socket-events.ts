@@ -17,13 +17,15 @@ export function broadcastAuctionUpdate(
 
 export function broadcastAuctionStatus(
   auctionId: string,
-  status: "LIVE" | "FINALIZING"
+  status: string,
+  endTime: Date
 ) {
   if (!socketServer) return;
 
   socketServer.to(`auction:${auctionId}`).emit("auction:status", {
     auctionId,
     status,
+    endTime: endTime.toISOString(),
   });
 }
 

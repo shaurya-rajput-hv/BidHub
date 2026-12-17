@@ -45,34 +45,48 @@ export async function findBidHistory(auctionId: string) {
   return result.rows;
 }
 
-// Transition an auction from UPCOMING to LIVE when its start time arrives.
-export async function activateAuctionIfDue(auctionId: string) {
-  const result = await readPool.query(
-    `UPDATE auctions
-     SET status = 'LIVE'
-     WHERE id = $1
-       AND status = 'UPCOMING'
-       AND start_time <= NOW()
-     RETURNING id, status`,
+// Start bidding at the start time and finish it at the end time. Every server
+// may try. The row lock lets one succeed, and the announcement tells the rest.
+// Bids that arrived on time are still judged after bidding has finished.
+export async function moveAuctionIfDue(auctionId: string) {
+  const { rowCount } = await readPool.query(
+    `WITH moved AS (
+       UPDATE auctions
+       SET status = CASE
+         WHEN end_time <= clock_timestamp() THEN 'FINALIZING' ELSE 'LIVE'
+       END
+       WHERE id = $1
+         AND ((status = 'UPCOMING' AND start_time <= clock_timestamp())
+           OR (status = 'LIVE' AND end_time <= clock_timestamp()))
+       RETURNING id, status, end_time
+     )
+     SELECT pg_notify('auction_events', json_build_object(
+       'type', 'status', 'auctionId', id, 'status', status, 'endTime', end_time
+     )::text)
+     FROM moved`,
     [auctionId]
   );
 
-  return result.rows[0] ?? null;
+  return rowCount !== 0;
 }
 
-// Show that bidding has ended. Bids that arrived on time are still judged.
-export async function beginFinalizationIfDue(auctionId: string) {
-  const result = await readPool.query(
-    `UPDATE auctions
-     SET status = 'FINALIZING'
-     WHERE id = $1
-       AND status = 'LIVE'
-       AND end_time <= NOW()
-     RETURNING id, status`,
+// The auctioneer ends bidding now. Returns false if the auction is not live.
+export async function endAuctionNow(auctionId: string) {
+  const { rowCount } = await readPool.query(
+    `WITH ended AS (
+       UPDATE auctions
+       SET status = 'FINALIZING', end_time = LEAST(end_time, clock_timestamp())
+       WHERE id::text = $1 AND status = 'LIVE'
+       RETURNING id, status, end_time
+     )
+     SELECT pg_notify('auction_events', json_build_object(
+       'type', 'status', 'auctionId', id, 'status', status, 'endTime', end_time
+     )::text)
+     FROM ended`,
     [auctionId]
   );
 
-  return result.rows[0] ?? null;
+  return rowCount !== 0;
 }
 
 // Save the winner. Wait 3 seconds after the end, because a bid that arrived on

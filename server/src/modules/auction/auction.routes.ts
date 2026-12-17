@@ -3,8 +3,7 @@ import { Router, type Response } from "express";
 import { getAuctionController } from "./auction.controller.js";
 import { authenticate, requireRole } from "../../middleware/auth.middleware.js";
 import type { AuthenticatedRequest } from "../auth/auth.types.js";
-import { readPool } from "../../infrastructure/database/db.js";
-import { broadcastAuctionStatus } from "../../infrastructure/sockets/socket-events.js";
+import { endAuctionNow } from "./auction.repository.js";
 
 const router = Router();
 
@@ -21,16 +20,11 @@ router.post(
 );
 
 async function endAuctionEarly(req: AuthenticatedRequest, res: Response) {
-  const result = await readPool.query(
-    `UPDATE auctions SET status = 'FINALIZING', end_time = LEAST(end_time, clock_timestamp())
-     WHERE id::text = $1 AND status = 'LIVE' RETURNING id`,
-    [req.params.id],
-  );
-  if (!result.rowCount) {
+  if (!(await endAuctionNow(String(req.params.id)))) {
     res.status(409).json({ message: "Auction is not live." });
     return;
   }
-  broadcastAuctionStatus(result.rows[0].id, "FINALIZING");
+
   res.status(202).json({ message: "Bidding ended. Finalizing results." });
 }
 
