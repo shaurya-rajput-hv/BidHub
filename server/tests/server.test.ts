@@ -192,6 +192,31 @@ test("only the auctioneer can end the auction early, and then bids are refused",
   }
 });
 
+test("a script that sends many bids at once gets 10 through", async () => {
+  const server = await startTestServer(db);
+
+  try {
+    const alice = await server.login(ALICE);
+    const bob = await server.login(BOB);
+    const bid = (cookie: string, amount: number) =>
+      post(server, "/bids", cookie, { amount, confirmSelfOutbid: true });
+
+    const replies = await Promise.all(
+      Array.from({ length: 50 }, (_, i) => bid(alice, 50_000 + i * 100))
+    );
+    const refused = replies.filter((reply) => reply.code === 429);
+
+    assert.equal(refused.length, 40);
+    assert.match(refused[0].body.message, /too many bids/);
+    assert.equal((await bid(bob, 90_000)).body.status, "ACCEPTED");
+
+    await new Promise((resolve) => setTimeout(resolve, 1_100));
+    assert.equal((await bid(alice, 95_000)).body.status, "ACCEPTED");
+  } finally {
+    await server.stop();
+  }
+});
+
 test("the token decides who may bid, and nobody can change their own role", async () => {
   const server = await startTestServer(db);
 
