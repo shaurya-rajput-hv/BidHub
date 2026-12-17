@@ -76,7 +76,7 @@ PORTS.forEach(startServer);
 start(
   "Nginx",
   nginx,
-  ["-p", nginxFolder, "-c", "bidhub.conf", "-g", "daemon off;"],
+  ["-e", "stderr", "-p", nginxFolder, "-c", "bidhub.conf", "-g", "daemon off;"],
   {},
   () => stop(1)
 );

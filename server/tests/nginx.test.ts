@@ -41,7 +41,7 @@ before(async () => {
   url = `http://127.0.0.1:${port}`;
   const child = spawn(
     nginx,
-    ["-p", folder + "/", "-c", "bidhub.conf", "-g", "daemon off;"],
+    ["-e", "stderr", "-p", folder + "/", "-c", "bidhub.conf", "-g", "daemon off;"],
     { stdio: "inherit" }
   );
   stopNginx = async () => {
