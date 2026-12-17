@@ -1,5 +1,5 @@
 
-import { pool } from "../../infrastructure/database/db.js";
+import { readPool } from "../../infrastructure/database/db.js";
 import { verifyPassword } from "./password.service.js";
 import { generateToken } from "./jwt.service.js";
 
@@ -12,7 +12,7 @@ interface LoginInput {
 export async function login(input: LoginInput) {
   const email = input.email.trim().toLowerCase();
 
-  const result = await pool.query(
+  const result = await readPool.query(
     `SELECT id, name, email, password_hash
      FROM users
      WHERE email = $1`,

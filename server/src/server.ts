@@ -4,6 +4,8 @@ import { Server } from "socket.io";
 
 import app from "./app.js";
 import { env } from "./config/env.js";
+import { openAllConnections } from "./infrastructure/database/create-pool.js";
+import { bidPool, readPool } from "./infrastructure/database/db.js";
 import { findAuction } from "./modules/auction/auction.repository.js";
 import { initializeBidAdmission } from "./modules/bids/bid-admission.service.js";
 import { startBidProcessor } from "./modules/bids/bid-processor.js";
@@ -44,6 +46,8 @@ let activeAuctionId = "";
 
 async function startServer() {
   try {
+    await Promise.all([bidPool, readPool].map(openAllConnections));
+
     // Find the existing V1 auction.
     const auction = await findAuction();
 

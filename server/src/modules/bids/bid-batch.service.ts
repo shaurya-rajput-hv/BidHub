@@ -1,5 +1,5 @@
 
-import { pool } from "../../infrastructure/database/db.js";
+import { bidPool } from "../../infrastructure/database/db.js";
 import type { QueuedBid } from "../../infrastructure/queue/bid.queue.js";
 import {
   validateAndApplyBid,
@@ -33,7 +33,7 @@ export async function processBidBatch(
     throw new Error("A batch cannot contain multiple auctions.");
   }
 
-  const client = await pool.connect();
+  const client = await bidPool.connect();
 
   try {
     await client.query("BEGIN");

@@ -1,6 +1,6 @@
 
 import bcrypt from "bcrypt";
-import { pool } from "./db.js";
+import { readPool } from "./db.js";
 
 // Fixed credentials for local BidHub demo accounts.
 const DEMO_PASSWORD = "BidHubDemo@2026";
@@ -19,7 +19,7 @@ async function seedUsers() {
       const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 12);
 
       // Avoid creating duplicate accounts when the seed runs again.
-      await pool.query(
+      await readPool.query(
         `INSERT INTO users (name, email, password_hash)
          VALUES ($1, $2, $3)
          ON CONFLICT (email) DO NOTHING`,
@@ -32,7 +32,7 @@ async function seedUsers() {
     console.error("Failed to seed users:", error);
     process.exitCode = 1;
   } finally {
-    await pool.end();
+    await readPool.end();
   }
 }
 

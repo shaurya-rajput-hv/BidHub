@@ -1,12 +1,16 @@
-
-import { Pool } from "pg";
 import { env } from "../../config/env.js";
+import { createPool } from "./create-pool.js";
 
-// Reuse database connections instead of opening one per query.
-export const pool = new Pool({
+const connection = {
   host: env.DB_HOST,
   port: env.DB_PORT,
   database: env.DB_NAME,
   user: env.DB_USER,
   password: env.DB_PASSWORD,
-});
+};
+
+// Bids have their own connections, so slow page loads cannot hold them up.
+export const bidPool = createPool("bid", { ...connection, max: 10 });
+
+// Everything else: login, the auction page and the bid history.
+export const readPool = createPool("read", { ...connection, max: 3 });

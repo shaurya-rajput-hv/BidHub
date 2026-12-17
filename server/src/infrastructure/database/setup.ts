@@ -1,9 +1,9 @@
-import { pool } from "./db.js";
+import { readPool } from "./db.js";
 import { setupDatabase } from "./setup-database.js";
 
 // Command behind `npm run db:setup`.
 try {
-  await setupDatabase(pool);
+  await setupDatabase(readPool);
   console.log("Database ready: tables, demo users and one auction.");
 } catch (error) {
   console.error(
@@ -12,5 +12,5 @@ try {
   );
   process.exitCode = 1;
 } finally {
-  await pool.end();
+  await readPool.end();
 }

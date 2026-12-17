@@ -1,5 +1,5 @@
 
-import { pool } from "../../infrastructure/database/db.js";
+import { bidPool } from "../../infrastructure/database/db.js";
 
 export interface PendingBidInput {
   auctionId: string;
@@ -16,7 +16,7 @@ export async function findRequestByIdempotencyKey(
   userId: string,
   idempotencyKey: string
 ) {
-  const result = await pool.query(
+  const result = await bidPool.query(
     `SELECT
        id,
        amount,
@@ -63,7 +63,7 @@ export async function createPendingRequests(inputs: PendingBidInput[]) {
     )`;
   });
 
-  const result = await pool.query(
+  const result = await bidPool.query(
     `INSERT INTO bid_requests (
        auction_id,
        user_id,
@@ -92,7 +92,7 @@ export async function createPendingRequests(inputs: PendingBidInput[]) {
 
 // Fetch the auction fields needed for admission eligibility.
 export async function findAuctionForAdmission(auctionId: string) {
-  const result = await pool.query(
+  const result = await bidPool.query(
     `SELECT id, status, start_time, end_time
      FROM auctions
      WHERE id = $1`,
@@ -104,7 +104,7 @@ export async function findAuctionForAdmission(auctionId: string) {
 
 // Restore the sequence counter after a server restart.
 export async function findLatestSequenceNumber(auctionId: string) {
-  const result = await pool.query(
+  const result = await bidPool.query(
     `SELECT COALESCE(MAX(sequence_number), 0)::text AS last_sequence
      FROM bid_requests
      WHERE auction_id = $1`,
@@ -116,7 +116,7 @@ export async function findLatestSequenceNumber(auctionId: string) {
 
 // Restore pending requests in their original admission order.
 export async function findPendingRequests(auctionId: string) {
-  const result = await pool.query(
+  const result = await bidPool.query(
     `SELECT
        id,
        auction_id,
@@ -137,7 +137,7 @@ export async function findPendingRequests(auctionId: string) {
 
 // Count all unresolved bid requests for the auction.
 export async function countPendingRequests(auctionId: string) {
-  const result = await pool.query(
+  const result = await bidPool.query(
     `SELECT COUNT(*)::int AS count
      FROM bid_requests
      WHERE auction_id = $1

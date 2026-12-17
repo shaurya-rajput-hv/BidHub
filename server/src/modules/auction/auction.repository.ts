@@ -1,9 +1,9 @@
 
-import { pool } from "../../infrastructure/database/db.js";
+import { readPool } from "../../infrastructure/database/db.js";
 
 // Fetch the existing auction and its leading bidder.
 export async function findAuction() {
-  const result = await pool.query(
+  const result = await readPool.query(
     `SELECT
        a.id,
        a.title,
@@ -27,7 +27,7 @@ export async function findAuction() {
 
 // Fetch accepted bids, newest first.
 export async function findBidHistory(auctionId: string) {
-  const result = await pool.query(
+  const result = await readPool.query(
     `SELECT
        b.id,
        b.amount,
@@ -47,7 +47,7 @@ export async function findBidHistory(auctionId: string) {
 
 // Transition an auction from UPCOMING to LIVE when its start time arrives.
 export async function activateAuctionIfDue(auctionId: string) {
-  const result = await pool.query(
+  const result = await readPool.query(
     `UPDATE auctions
      SET status = 'LIVE'
      WHERE id = $1
@@ -62,7 +62,7 @@ export async function activateAuctionIfDue(auctionId: string) {
 
 // Stop new bid admissions when a LIVE auction reaches its deadline.
 export async function beginFinalizationIfDue(auctionId: string) {
-  const result = await pool.query(
+  const result = await readPool.query(
     `UPDATE auctions
      SET status = 'FINALIZING'
      WHERE id = $1
@@ -77,7 +77,7 @@ export async function beginFinalizationIfDue(auctionId: string) {
 
 // Persist the final auction result after all pending requests are resolved.
 export async function closeAuction(auctionId: string) {
-  const result = await pool.query(
+  const result = await readPool.query(
     `UPDATE auctions
      SET
        status = 'CLOSED',

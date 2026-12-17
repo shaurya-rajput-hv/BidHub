@@ -1,7 +1,7 @@
 
 import express from "express";
 import cors from "cors";
-import { pool } from "./infrastructure/database/db.js";
+import { readPool } from "./infrastructure/database/db.js";
 import { errorHandler } from "./middleware/error-handler.js";
 import cookieParser from "cookie-parser";
 import authRoutes from "./modules/auth/auth.routes.js";
@@ -23,7 +23,7 @@ app.use(cookieParser());
 // Check both API availability and database connectivity.
 app.get("/health", async (_req, res) => {
   try {
-    await pool.query("SELECT 1");
+    await readPool.query("SELECT 1");
 
     res.json({
       status: "OK",

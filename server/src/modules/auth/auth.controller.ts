@@ -2,7 +2,7 @@
 import type { Request, Response, NextFunction } from "express";
 import { login } from "./auth.service.js";
 import { env } from "../../config/env.js";
-import { pool } from "../../infrastructure/database/db.js";
+import { readPool } from "../../infrastructure/database/db.js";
 import type { AuthenticatedRequest } from "./auth.types.js";
 
 // POST /auth/login
@@ -60,7 +60,7 @@ export async function getCurrentUser(
   req: AuthenticatedRequest,
   res: Response
 ) {
-  const { rows } = await pool.query("SELECT email FROM users WHERE id = $1", [req.userId]);
+  const { rows } = await readPool.query("SELECT email FROM users WHERE id = $1", [req.userId]);
   res.json({
     userId: req.userId,
     email: rows[0]?.email,
