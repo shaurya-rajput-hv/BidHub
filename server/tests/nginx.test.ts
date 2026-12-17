@@ -1,19 +1,13 @@
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { io } from "socket.io-client";
 import { setupDatabase } from "../src/infrastructure/database/setup-database.js";
-import { findFreePort } from "./helpers/free-port.js";
 import { startTestDatabase, type TestDatabase } from "./helpers/test-database.js";
+import { hasNginx, startTestNginx } from "./helpers/test-nginx.js";
 import { startTestServer, type TestServer } from "./helpers/test-server.js";
 
-// The real nginx/bidhub.conf, with free ports. Skipped without Nginx.
-const nginx = process.env.NGINX_BIN || "nginx";
-const skip = spawnSync(nginx, ["-v"]).error ? "Nginx is not installed" : false;
+const skip = hasNginx ? false : "Nginx is not installed";
 
 let db: TestDatabase;
 let servers: TestServer[] = [];
@@ -29,32 +23,9 @@ before(async () => {
     [1, 2].map(() => startTestServer(db, { ARRIVAL_CLOCK: "nginx" }))
   );
 
-  const folder = await mkdtemp(join(tmpdir(), "bidhub-nginx-"));
-  const port = await findFreePort();
-  const config = (await readFile("../nginx/bidhub.conf", "utf8"))
-    .replaceAll("127.0.0.1:3001", new URL(servers[0].url).host)
-    .replaceAll("127.0.0.1:3002", new URL(servers[1].url).host)
-    .replace("127.0.0.1:8080", `127.0.0.1:${port}`);
-  await mkdir(join(folder, "temp"));
-  await writeFile(join(folder, "bidhub.conf"), config);
-
-  url = `http://127.0.0.1:${port}`;
-  const child = spawn(
-    nginx,
-    ["-e", "stderr", "-p", folder + "/", "-c", "bidhub.conf", "-g", "daemon off;"],
-    { stdio: "inherit" }
-  );
-  stopNginx = async () => {
-    child.kill();
-    await once(child, "exit");
-    await rm(folder, { recursive: true });
-  };
-
-  for (let i = 0; i < 100; i++) {
-    if ((await fetch(`${url}/api/health`).catch(() => null))?.ok) return;
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  throw new Error("Nginx did not start.");
+  const front = await startTestNginx(servers);
+  url = front.url;
+  stopNginx = front.stop;
 });
 
 after(async () => {

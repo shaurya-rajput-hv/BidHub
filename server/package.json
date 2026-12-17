@@ -14,7 +14,8 @@
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
     "test": "node --import tsx --test \"tests/**/*.test.ts\"",
     "db:setup": "tsx src/infrastructure/database/setup.ts",
-    "cluster": "node scripts/cluster.mjs"
+    "cluster": "node scripts/cluster.mjs",
+    "test:load": "node --import tsx --test tests/last-second.load.ts"
   },
   "keywords": [],
   "author": "",
