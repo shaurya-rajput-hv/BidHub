@@ -307,8 +307,8 @@ test("the server survives losing every database connection", async () => {
   try {
     const alice = await server.login(ALICE);
 
-    // 10 for bids, 3 for reads and 1 for listening.
-    assert.equal((await dropAll()).rowCount, 14);
+    // 5 for bids, 3 for reads and 1 for listening.
+    assert.equal((await dropAll()).rowCount, 9);
 
     const bid = await post(server, "/bids", alice, { amount: 50_000 });
     assert.equal(bid.body.status, "ACCEPTED");

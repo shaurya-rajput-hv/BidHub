@@ -10,10 +10,13 @@ export const connection = {
 };
 
 // Bids have their own connections, so slow page loads cannot hold them up.
-// The two limits notice a database that has stopped answering altogether.
+// Bids wait for the same auction row, so more connections do not judge faster: in
+// the load test, the slowest reply took 30-39 ms with 5, 37-57 ms with 10 and
+// 49-58 ms with 20.
+// The two time limits notice a database that has stopped answering altogether.
 export const bidPool = createPool("bid", {
   ...connection,
-  max: 10,
+  max: 5,
   connectionTimeoutMillis: 5_000,
   query_timeout: 12_000, // a little longer than PostgreSQL's own limit
 });

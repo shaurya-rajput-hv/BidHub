@@ -150,12 +150,12 @@ test("the auction waits for a server that still holds on-time bids", async (t) =
   const [a, b] = await startTwoServers(t, { endsIn: 7_000 });
   const cookies = await loginAll(a);
 
-  // The row is locked until after the end. B sends 10 bids to PostgreSQL, and
+  // The row is locked until after the end. B sends 5 bids to PostgreSQL, and
   // the highest bid waits in B's own list, where PostgreSQL cannot see it.
   const lock = await db.pool.connect();
   await lock.query("BEGIN");
   await lock.query("SELECT 1 FROM auctions FOR UPDATE");
-  const waiting = Array.from({ length: 10 }, (_, i) =>
+  const waiting = Array.from({ length: 5 }, (_, i) =>
     placeBid(b, cookies[i % 2], 500 + i)
   );
   await waitUntil(async () => {
@@ -163,7 +163,7 @@ test("the auction waits for a server that still holds on-time bids", async (t) =
       `SELECT count(*)::int AS count FROM pg_stat_activity
        WHERE wait_event_type = 'Lock' AND query LIKE '%INSERT INTO bids%'`
     );
-    return rows[0].count === 10;
+    return rows[0].count === 5;
   });
   const highest = placeBid(b, cookies[2], 900);
   await waitUntil(async () => (await readAuction()).since_end > 4.5);
