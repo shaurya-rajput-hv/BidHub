@@ -10,7 +10,13 @@ const connection = {
 };
 
 // Bids have their own connections, so slow page loads cannot hold them up.
-export const bidPool = createPool("bid", { ...connection, max: 10 });
+// The two limits notice a database that has stopped answering altogether.
+export const bidPool = createPool("bid", {
+  ...connection,
+  max: 10,
+  connectionTimeoutMillis: 5_000,
+  query_timeout: 12_000, // a little longer than PostgreSQL's own limit
+});
 
 // Everything else: login, the auction page and the bid history.
 export const readPool = createPool("read", { ...connection, max: 3 });
