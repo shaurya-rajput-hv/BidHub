@@ -1,17 +1,43 @@
-
-import type { Response } from "express";
+import type { RequestHandler, Response } from "express";
+import { env } from "../../config/env.js";
 import type { AuthenticatedRequest } from "../auth/auth.types.js";
+import { readArrivalTime } from "./arrival-time.js";
 import { validateBidRequest } from "./bid-request.validator.js";
-import {
-  admitBid,
-  BidAdmissionError,
-} from "./bid-admission.service.js";
+import { checkArrival, type BidService } from "./bid.service.js";
 
-export async function submitBid(
-  req: AuthenticatedRequest,
-  res: Response
-) {
-  try {
+// The first thing that happens to a bid: note when it arrived, and stop it here
+// if bidding was not open. This runs before the body is read and the login is
+// checked, so late bids cost almost nothing.
+export function createBidDoor(bids: BidService): RequestHandler {
+  return (req, res, next) => {
+    if (req.method !== "POST") {
+      next();
+      return;
+    }
+
+    const receivedAt = readArrivalTime(req.headers, env.ARRIVAL_CLOCK);
+    const reason = checkArrival(bids.auction, receivedAt);
+
+    if (reason) {
+      console.log(
+        JSON.stringify({
+          event: "bid_stopped_at_door",
+          result: reason,
+          receivedAt: receivedAt.toISOString(),
+        })
+      );
+      res.json({ status: "REJECTED", reason });
+      return;
+    }
+
+    res.locals.receivedAt = receivedAt;
+    next();
+  };
+}
+
+// POST /bids: the reply is the final result.
+export function createSubmitBid(bids: BidService) {
+  return async (req: AuthenticatedRequest, res: Response) => {
     const validation = validateBidRequest(req.body);
 
     if (!validation.valid) {
@@ -24,26 +50,21 @@ export async function submitBid(
       return;
     }
 
-    const result = await admitBid(req.userId, validation.data);
+    const reply = await bids.placeBid({
+      ...validation.data,
+      userId: req.userId,
+      receivedAt: res.locals.receivedAt as Date,
+    });
 
-    if (result.kind === "existing") {
-      res.status(200).json({
-        message: "This bid request has already been submitted.",
-        request: result.request,
+    if (reply.status === "NOT_CONFIRMED") {
+      res.status(503).json({
+        ...reply,
+        message:
+          "We could not confirm your bid. Check the current price before you try again.",
       });
       return;
     }
 
-    res.status(202).json({
-      message: "Bid request accepted for processing.",
-      request: result.request,
-    });
-  } catch (error) {
-    if (error instanceof BidAdmissionError) {
-      res.status(error.statusCode).json({ message: error.message });
-      return;
-    }
-
-    throw error;
-  }
+    res.json(reply);
+  };
 }

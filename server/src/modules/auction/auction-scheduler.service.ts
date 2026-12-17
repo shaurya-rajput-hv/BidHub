@@ -1,147 +1,64 @@
-
+import {
+  broadcastAuctionClosed,
+  broadcastAuctionStatus,
+} from "../../infrastructure/sockets/socket-events.js";
+import type { BidService } from "../bids/bid.service.js";
 import {
   activateAuctionIfDue,
   beginFinalizationIfDue,
   closeAuction,
 } from "./auction.repository.js";
 
-import {
-  findAuctionForAdmission,
-  countPendingRequests,
-} from "../bids/bid.repository.js";
+const CHECK_INTERVAL_MS = 1_000;
 
-import {
-  closeBidAdmissionAndFlush,
-  updateBidAdmissionStatus,
-} from "../bids/bid-admission.service.js";
+// Move the auction along: UPCOMING, LIVE, FINALIZING, CLOSED. The status is for
+// display. Whether a bid is on time depends only on when it arrived.
+async function checkAuction(bids: BidService) {
+  const auctionId = bids.auction.id;
 
-import {
-  broadcastAuctionStatus,
-  broadcastAuctionClosed,
-} from "../../infrastructure/sockets/socket-events.js";
-
-const SCHEDULER_INTERVAL_MS = 1_000;
-const FINALIZATION_CHECK_INTERVAL_MS = 500;
-
-let schedulerTimer: ReturnType<typeof setInterval> | null = null;
-let schedulerRunning = false;
-let finalizationInProgress = false;
-
-function wait(delay: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, delay));
-}
-
-async function finalizeAuction(auctionId: string) {
-  if (finalizationInProgress) return;
-
-  finalizationInProgress = true;
-
-  try {
-    console.log("Starting auction finalization:", auctionId);
-
-    // Stop new admissions and persist every already-admitted request.
-    await closeBidAdmissionAndFlush();
-
-    console.log("Bid admission closed. Waiting for pending bids...");
-
-    // Wait until every pending request has been accepted or rejected.
-    while (true) {
-      const pendingCount = await countPendingRequests(auctionId);
-
-      if (pendingCount === 0) {
-        break;
-      }
-
-      await wait(FINALIZATION_CHECK_INTERVAL_MS);
-    }
-
-    console.log("All pending bids have been resolved.");
-
-    // Persist the final auction result.
-    const closedAuction = await closeAuction(auctionId);
-
-    if (!closedAuction) {
-      throw new Error(
-        "Auction could not be closed. It may no longer be in FINALIZING status.",
-      );
-    }
-
-    // Notify connected auction participants after successful closure.
-    broadcastAuctionClosed(
-      auctionId,
-      closedAuction.winner_id,
-      closedAuction.highest_bid,
-    );
-
-    if (closedAuction.winner_id) {
-      console.log(
-        "Auction CLOSED. Winner:",
-        closedAuction.winner_id,
-        "Final bid:",
-        closedAuction.highest_bid,
-      );
-    } else {
-      console.log("Auction CLOSED without a winner.");
-    }
-  } finally {
-    finalizationInProgress = false;
-  }
-}
-
-async function checkAuctionLifecycle(auctionId: string) {
-  const activated = await activateAuctionIfDue(auctionId);
-
-  if (activated) {
-    updateBidAdmissionStatus("LIVE");
+  if (await activateAuctionIfDue(auctionId)) {
     broadcastAuctionStatus(auctionId, "LIVE");
-
-    console.log("Auction is now LIVE:", activated.id);
+    console.log("Auction is now LIVE:", auctionId);
   }
 
-  const finalizing = await beginFinalizationIfDue(auctionId);
-
-  if (finalizing) {
-    updateBidAdmissionStatus("FINALIZING");
+  if (await beginFinalizationIfDue(auctionId)) {
     broadcastAuctionStatus(auctionId, "FINALIZING");
-
-    console.log("Auction is now FINALIZING:", finalizing.id);
+    console.log("Auction is now FINALIZING:", auctionId);
   }
 
-  // Also handles recovery when the server restarts during finalization.
-  const auction = await findAuctionForAdmission(auctionId);
+  // Every bid this server has taken must get its answer before the winner is
+  // saved. This works for one server only.
+  if (bids.unansweredCount() > 0) return;
 
-  if (auction?.status === "FINALIZING") {
-    await finalizeAuction(auctionId);
+  const closed = await closeAuction(auctionId);
+
+  if (closed) {
+    broadcastAuctionClosed(auctionId, closed.winner_id, closed.highest_bid);
+    console.log(
+      "Auction CLOSED. Winner:",
+      closed.winner_id ?? "none",
+      "Final bid:",
+      closed.highest_bid ?? "none"
+    );
   }
 }
 
-export function startAuctionScheduler(auctionId: string) {
-  if (schedulerTimer !== null) return;
+export function startAuctionScheduler(bids: BidService) {
+  let running = false;
 
-  const runCheck = async () => {
-    if (schedulerRunning) return;
-
-    schedulerRunning = true;
+  async function runCheck() {
+    if (running) return;
+    running = true;
 
     try {
-      await checkAuctionLifecycle(auctionId);
+      await checkAuction(bids);
     } catch (error) {
-      console.error("Auction scheduler check failed:", error);
+      console.error("Auction check failed:", error);
     } finally {
-      schedulerRunning = false;
+      running = false;
     }
-  };
+  }
 
   void runCheck();
-
-  schedulerTimer = setInterval(() => {
-    void runCheck();
-  }, SCHEDULER_INTERVAL_MS);
-}
-
-export function stopAuctionScheduler() {
-  if (schedulerTimer !== null) {
-    clearInterval(schedulerTimer);
-    schedulerTimer = null;
-  }
+  setInterval(() => void runCheck(), CHECK_INTERVAL_MS);
 }

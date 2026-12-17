@@ -27,7 +27,7 @@ try {
   await db.query("CREATE SCHEMA " + schema);
   created = true;
   await db.query("SET search_path TO " + schema);
-  await db.query(await readFile("src/infrastructure/database/migrations/001_initial_schema.sql", "utf8"));
+  await db.query(await readFile("src/infrastructure/database/migrations/multi_server_schema.sql", "utf8"));
   // Use a separate disposable password; no production credentials are copied.
   const password = randomUUID().slice(0, 12);
   const demoHash = await bcrypt.hash(password, 10);

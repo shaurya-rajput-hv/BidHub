@@ -191,6 +191,7 @@ export function createBidService({
   }
 
   return {
+    auction,
     placeBid,
     // Bids taken but not answered yet. The auction must not close before zero.
     unansweredCount: () => waiting.size + judging.size,

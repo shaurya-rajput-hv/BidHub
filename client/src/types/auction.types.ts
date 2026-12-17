@@ -6,11 +6,10 @@ export interface AuctionBidder {
 }
 
 export interface AuctionBid {
-  id: string;
+  bidNumber: number;
   amount: number;
   bidder: AuctionBidder;
-  admittedAt: string;
-  sequenceNumber: string;
+  receivedAt: string;
 }
 
 export interface AuctionCountdown {
@@ -31,6 +30,19 @@ export interface Auction {
   countdown: AuctionCountdown;
   bidHistory: AuctionBid[];
 }
+
+export type BidRejectionReason =
+  | "TOO_EARLY"
+  | "TOO_LATE"
+  | "AUCTION_CLOSED"
+  | "BID_TOO_LOW"
+  | "HIGHER_BID_WAITING"
+  | "SELF_OUTBID_CONFIRMATION_REQUIRED";
+
+// The final result of a bid.
+export type BidReply =
+  | { status: "ACCEPTED"; amount: number }
+  | { status: "REJECTED"; reason: BidRejectionReason; minimumNextBid?: number };
 
 export interface AuctionResponse {
   auction: Auction;

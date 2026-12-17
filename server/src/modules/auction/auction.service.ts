@@ -55,14 +55,13 @@ export async function getAuctionDetails() {
     },
 
     bidHistory: bidHistory.map((bid) => ({
-      id: bid.id,
+      bidNumber: Number(bid.bid_number),
       amount: Number(bid.amount),
       bidder: {
         id: bid.bidder_id,
         name: bid.bidder_name,
       },
-      admittedAt: bid.admitted_at,
-      sequenceNumber: String(bid.sequence_number),
+      receivedAt: bid.received_at,
     })),
   };
 }

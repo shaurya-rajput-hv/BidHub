@@ -4,7 +4,6 @@ import { getAuctionController } from "./auction.controller.js";
 import { authenticate } from "../../middleware/auth.middleware.js";
 import type { AuthenticatedRequest } from "../auth/auth.types.js";
 import { readPool } from "../../infrastructure/database/db.js";
-import { updateBidAdmissionStatus } from "../bids/bid-admission.service.js";
 import { broadcastAuctionStatus } from "../../infrastructure/sockets/socket-events.js";
 
 const router = Router();
@@ -13,10 +12,10 @@ const router = Router();
 router.get("/", getAuctionController);
 
 // Only the seeded auctioneer can shorten the active round. The scheduler
-// drains admitted bids and persists the winner just as at natural expiry.
+// then closes the auction just as it does at the normal end.
 router.post("/:id/end", authenticate, async (req: AuthenticatedRequest, res) => {
   const admin = await readPool.query(
-    "SELECT 1 FROM users WHERE id = $1 AND email = 'auctioneer@bidhub.test'",
+    "SELECT 1 FROM users WHERE id = $1 AND role = 'AUCTIONEER'",
     [req.userId],
   );
   if (!admin.rowCount) {
@@ -32,7 +31,6 @@ router.post("/:id/end", authenticate, async (req: AuthenticatedRequest, res) => 
     res.status(409).json({ message: "Auction is not live." });
     return;
   }
-  updateBidAdmissionStatus("FINALIZING");
   broadcastAuctionStatus(result.rows[0].id, "FINALIZING");
   res.status(202).json({ message: "Bidding ended. Finalizing results." });
 });

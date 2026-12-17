@@ -15,6 +15,7 @@ export async function findAuction() {
        a.end_time,
        a.highest_bid,
        a.leading_bidder_id,
+       a.bid_count,
        a.status,
        u.name AS leading_bidder_name
      FROM auctions a
@@ -29,16 +30,15 @@ export async function findAuction() {
 export async function findBidHistory(auctionId: string) {
   const result = await readPool.query(
     `SELECT
-       b.id,
+       b.bid_number,
        b.amount,
-       b.admitted_at,
-       b.sequence_number,
+       b.received_at,
        u.id AS bidder_id,
        u.name AS bidder_name
      FROM bids b
      JOIN users u ON u.id = b.user_id
      WHERE b.auction_id = $1
-     ORDER BY b.sequence_number DESC`,
+     ORDER BY b.bid_number DESC`,
     [auctionId]
   );
 
@@ -60,7 +60,7 @@ export async function activateAuctionIfDue(auctionId: string) {
   return result.rows[0] ?? null;
 }
 
-// Stop new bid admissions when a LIVE auction reaches its deadline.
+// Show that bidding has ended. Bids that arrived on time are still judged.
 export async function beginFinalizationIfDue(auctionId: string) {
   const result = await readPool.query(
     `UPDATE auctions
@@ -75,7 +75,8 @@ export async function beginFinalizationIfDue(auctionId: string) {
   return result.rows[0] ?? null;
 }
 
-// Persist the final auction result after all pending requests are resolved.
+// Save the winner. Wait 3 seconds after the end, because a bid that arrived on
+// time may still be on its way to the bid service.
 export async function closeAuction(auctionId: string) {
   const result = await readPool.query(
     `UPDATE auctions
@@ -84,6 +85,7 @@ export async function closeAuction(auctionId: string) {
        winner_id = leading_bidder_id
      WHERE id = $1
        AND status = 'FINALIZING'
+       AND end_time <= now() - interval '3 seconds'
      RETURNING
        id,
        status,

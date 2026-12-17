@@ -1,9 +1,9 @@
 import { mkdtemp, rm } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import EmbeddedPostgres from "embedded-postgres";
 import { Client, Pool } from "pg";
+import { findFreePort } from "./free-port.js";
 
 const USER = "postgres";
 const PASSWORD = "test";
@@ -19,23 +19,6 @@ export interface TestDatabase {
   };
   pool: Pool;
   stop: () => Promise<void>;
-}
-
-// Ask the operating system for an unused port, so test files can run in parallel.
-function findFreePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const probe = createServer();
-
-    probe.once("error", reject);
-    probe.listen(0, "127.0.0.1", () => {
-      const address = probe.address();
-
-      probe.close(() => {
-        if (address && typeof address === "object") resolve(address.port);
-        else reject(new Error("Could not find a free port."));
-      });
-    });
-  });
 }
 
 // pool.end() can return before its connections have closed. Stopping PostgreSQL
