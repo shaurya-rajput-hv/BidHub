@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { after, before, test, type TestContext } from "node:test";
 import { createControlConnection } from "../src/infrastructure/database/control-connection.js";
 import { setupDatabase } from "../src/infrastructure/database/setup-database.js";
@@ -26,7 +27,13 @@ after(async () => {
 async function startServer(
   t: TestContext,
   auctionId: string,
-  options: { name?: string; reloadEveryMs?: number; reconnectAfterMs?: number } = {}
+  options: {
+    name?: string;
+    serverId?: string;
+    heartbeatEveryMs?: number;
+    reloadEveryMs?: number;
+    reconnectAfterMs?: number;
+  } = {}
 ) {
   const state = createAuctionState();
   const { name = "control", ...timing } = options;
@@ -158,7 +165,10 @@ test("an old message never lowers the price", () => {
 
 test("a lost message is repaired by reading the real row", async (t) => {
   const auction = await createAuction(db.pool);
-  const { state } = await startServer(t, auction.id, { reloadEveryMs: 50 });
+  const { state } = await startServer(t, auction.id, {
+    heartbeatEveryMs: 20,
+    reloadEveryMs: 50,
+  });
 
   // Changes the price without an announcement.
   await db.pool.query(
@@ -190,4 +200,69 @@ test("the price is forgotten when the connection breaks, and is right again afte
   await bid(auction.id, 2, 700);
   await waitFor(() => state.get()?.highestBid === 70_000);
   assert.equal(log.mock.callCount(), 1);
+});
+
+// The same rule that closing the auction uses.
+async function isAlive(serverId: string) {
+  const { rows } = await db.pool.query(
+    `SELECT last_seen > clock_timestamp() - interval '5 seconds' AS alive
+     FROM servers WHERE id = $1`,
+    [serverId]
+  );
+
+  return rows[0]?.alive as boolean | undefined;
+}
+
+test("running servers are alive, and a stopped one is dead after 5 seconds", async (t) => {
+  const auction = await createAuction(db.pool);
+  const [a, b] = [randomUUID(), randomUUID()];
+  const serverA = await startServer(t, auction.id, { serverId: a });
+  await startServer(t, auction.id, { serverId: b });
+
+  assert.equal(await isAlive(a), true);
+  assert.equal(await isAlive(b), true);
+
+  await serverA.control.stop();
+  const stopped = performance.now();
+
+  // A short silence is not enough.
+  await new Promise((resolve) => setTimeout(resolve, 3_000));
+  assert.equal(await isAlive(a), true);
+
+  while (await isAlive(a)) {
+    assert.ok(performance.now() - stopped < 7_000, "still alive after 7 seconds");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+
+  assert.equal(await isAlive(b), true, "the other server kept its heartbeat");
+});
+
+test("a server whose connection drops is alive again under the same ID", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const auction = await createAuction(db.pool);
+  const serverId = randomUUID();
+  await startServer(t, auction.id, { name: "heartbeat", serverId });
+
+  await dropConnection("heartbeat");
+  await db.pool.query("DELETE FROM servers WHERE id = $1", [serverId]);
+
+  for (let i = 0; !(await isAlive(serverId)); i++) {
+    assert.ok(i < 300, "it never came back");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+});
+
+test("servers that stopped long ago are forgotten", async (t) => {
+  const auction = await createAuction(db.pool);
+  const [old, recent] = [randomUUID(), randomUUID()];
+  await db.pool.query(
+    `INSERT INTO servers (id, last_seen)
+     VALUES ($1, now() - interval '2 hours'), ($2, now() - interval '10 minutes')`,
+    [old, recent]
+  );
+
+  await startServer(t, auction.id);
+
+  assert.equal(await isAlive(old), undefined);
+  assert.equal(await isAlive(recent), false);
 });
