@@ -18,6 +18,7 @@ export interface TestDatabase {
     password: string;
   };
   pool: Pool;
+  restart: (downForMs: number) => Promise<void>;
   stop: () => Promise<void>;
 }
 
@@ -55,7 +56,7 @@ export async function startTestDatabase(): Promise<TestDatabase> {
     user: USER,
     password: PASSWORD,
     port,
-    persistent: false,
+    persistent: true, // so it can be restarted; stop() removes the folder
     onLog: () => {},
     onError: () => {},
   });
@@ -78,9 +79,17 @@ export async function startTestDatabase(): Promise<TestDatabase> {
   };
   const pool = new Pool(config);
 
+  pool.on("error", () => {}); // a restart closes idle connections
+
   return {
     config,
     pool,
+    // Stop PostgreSQL for a while, like a real outage. The data stays.
+    async restart(downForMs) {
+      await server.stop();
+      await new Promise((resolve) => setTimeout(resolve, downForMs));
+      await server.start();
+    },
     async stop() {
       try {
         await pool.end();

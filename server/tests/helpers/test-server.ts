@@ -11,6 +11,9 @@ export interface TestServer {
   output: () => string;
   login: (email: string) => Promise<string>;
   stop: () => Promise<void>;
+  kill: () => Promise<void>; // like a crash
+  freeze: () => void; // stops working without closing anything
+  resume: () => void;
 }
 
 // Start the real server in its own process, connected to the test database.
@@ -58,6 +61,12 @@ export async function startTestServer(
   return {
     url,
     stop,
+    async kill() {
+      child.kill("SIGKILL");
+      await exited;
+    },
+    freeze: () => void child.kill("SIGSTOP"),
+    resume: () => void child.kill("SIGCONT"),
     output: () => output,
     // Returns the cookie for later requests.
     async login(email) {
