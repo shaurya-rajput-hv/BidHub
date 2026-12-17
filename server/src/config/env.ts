@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { parseArrivalClock } from "../modules/bids/arrival-time.js";
 
 // Validate required environment variables at startup.
 const requiredEnv = [
@@ -24,4 +25,5 @@ export const env = {
   DB_PASSWORD: process.env.DB_PASSWORD!,
   JWT_SECRET: process.env.JWT_SECRET!,
   JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN || "1d",
+  ARRIVAL_CLOCK: parseArrivalClock(process.env.ARRIVAL_CLOCK),
 };
