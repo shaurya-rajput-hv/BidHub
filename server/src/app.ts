@@ -4,7 +4,7 @@ import { readPool } from "./infrastructure/database/db.js";
 import { errorHandler } from "./middleware/error-handler.js";
 import cookieParser from "cookie-parser";
 import authRoutes from "./modules/auth/auth.routes.js";
-import auctionRoutes from "./modules/auction/auction.routes.js";
+import { createAuctionRoutes } from "./modules/auction/auction.routes.js";
 import { createBidDoor } from "./modules/bids/bid.controller.js";
 import { createBidRoutes } from "./modules/bids/bid.routes.js";
 import type { BidService } from "./modules/bids/bid.service.js";
@@ -40,7 +40,7 @@ export function createApp(bids: BidService) {
   });
 
   app.use("/auth", authRoutes);
-  app.use("/auction", auctionRoutes);
+  app.use("/auction", createAuctionRoutes(bids.auction.id));
   app.use("/bids", createBidRoutes(bids));
 
   app.use(errorHandler);

@@ -1,23 +1,28 @@
-
 import { Router, type Response } from "express";
 import { getAuctionController } from "./auction.controller.js";
 import { authenticate, requireRole } from "../../middleware/auth.middleware.js";
 import type { AuthenticatedRequest } from "../auth/auth.types.js";
+import { createBidHistory } from "./bid-history.js";
 import { endAuctionNow } from "./auction.repository.js";
 
-const router = Router();
+export function createAuctionRoutes(auctionId: string) {
+  const router = Router();
 
-// Public route to fetch the existing auction.
-router.get("/", getAuctionController);
+  // Anyone can see the auction and its history.
+  router.get("/", getAuctionController);
+  router.get("/:id/bids", createBidHistory(auctionId));
 
-// End bidding early. The scheduler then closes the auction just as it does at
-// the normal end.
-router.post(
-  "/:id/end",
-  authenticate,
-  requireRole("AUCTIONEER", "Only the auctioneer can end the auction."),
-  endAuctionEarly
-);
+  // End bidding early. The servers then close the auction just as they do at the
+  // normal end.
+  router.post(
+    "/:id/end",
+    authenticate,
+    requireRole("AUCTIONEER", "Only the auctioneer can end the auction."),
+    endAuctionEarly
+  );
+
+  return router;
+}
 
 async function endAuctionEarly(req: AuthenticatedRequest, res: Response) {
   if (!(await endAuctionNow(String(req.params.id)))) {
@@ -27,5 +32,3 @@ async function endAuctionEarly(req: AuthenticatedRequest, res: Response) {
 
   res.status(202).json({ message: "Bidding ended. Finalizing results." });
 }
-
-export default router;

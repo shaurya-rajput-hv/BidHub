@@ -192,6 +192,40 @@ test("only the auctioneer can end the auction early, and then bids are refused",
   }
 });
 
+test("the history comes in pages that new bids do not shift", async () => {
+  const server = await startTestServer(db);
+  const { rows } = await db.pool.query("SELECT id FROM auctions");
+  const addBids = (from: number, to: number) =>
+    db.pool.query(
+      `INSERT INTO bids (auction_id, bid_number, user_id, amount, received_at)
+       SELECT $1, n, (SELECT id FROM users WHERE email = $4), n * 10000, now()
+       FROM generate_series($2::int, $3::int) AS n`,
+      [rows[0].id, from, to, ALICE]
+    );
+  const getPage = async (query: string, id = rows[0].id) => {
+    const response = await fetch(`${server.url}/auction/${id}/bids${query}`);
+    const { bids } = await response.json();
+    return { code: response.status, numbers: bids?.map((bid: any) => bid.bidNumber) };
+  };
+
+  try {
+    await addBids(1, 25);
+    assert.deepEqual((await getPage("")).numbers, [25, 24, 23, 22, 21, 20, 19, 18, 17, 16]);
+
+    await addBids(26, 30);
+    assert.deepEqual((await getPage("?before=16&limit=12")).numbers, [15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4]);
+    assert.deepEqual((await getPage("?before=4")).numbers, [3, 2, 1]);
+    assert.deepEqual((await getPage("?before=1")).numbers, []);
+
+    for (const bad of ["?limit=0", "?limit=51", "?limit=x", "?before=-1", "?before=1.5", "?before="]) {
+      assert.equal((await getPage(bad)).code, 400, bad);
+    }
+    assert.equal((await getPage("", "00000000-0000-4000-8000-000000000000")).code, 404);
+  } finally {
+    await server.stop();
+  }
+});
+
 test("a script that sends many bids at once gets 10 through", async () => {
   const server = await startTestServer(db);
 
