@@ -26,6 +26,15 @@ export interface StatusAnnouncement {
   endTime: string; // earlier than planned if the auctioneer ended it
 }
 
+// What PostgreSQL announces, once, when the result is final.
+export interface ClosedAnnouncement {
+  type: "closed";
+  auctionId: string;
+  bidCount: number;
+  finalPrice: number | null;
+  winner: { id: string; name: string } | null;
+}
+
 // This server's copy of the auction. It can be a moment behind PostgreSQL, so
 // it must never be used to accept a bid.
 export function createAuctionState() {
@@ -55,6 +64,18 @@ export function createAuctionState() {
 
     applyStatus({ status, endTime }: StatusAnnouncement) {
       if (state) state = { ...state, status, endTime: new Date(endTime) };
+    },
+
+    applyClosed({ bidCount, finalPrice, winner }: ClosedAnnouncement) {
+      if (!state) return;
+
+      state = {
+        ...state,
+        status: "CLOSED",
+        bidCount,
+        highestBid: finalPrice,
+        leadingBidder: winner,
+      };
     },
 
     // An old price is worse than no price.

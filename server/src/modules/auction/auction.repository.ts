@@ -89,25 +89,50 @@ export async function endAuctionNow(auctionId: string) {
   return rowCount !== 0;
 }
 
-// Save the winner. Wait 3 seconds after the end, because a bid that arrived on
-// time may still be on its way to the bid service.
-export async function closeAuction(auctionId: string) {
-  const result = await readPool.query(
-    `UPDATE auctions
-     SET
-       status = 'CLOSED',
-       winner_id = leading_bidder_id
-     WHERE id = $1
-       AND status = 'FINALIZING'
-       AND end_time <= now() - interval '3 seconds'
-     RETURNING
-       id,
-       status,
-       highest_bid,
-       leading_bidder_id,
-       winner_id`,
-    [auctionId]
+// This server holds no more bids for the auction. Wait 3 seconds after the end,
+// because a bid that arrived on time may still be on its way to the server.
+export async function reportDone(serverId: string, auctionId: string) {
+  const { rowCount } = await readPool.query(
+    `UPDATE servers SET drained_auction_id = $2
+     WHERE id = $1 AND EXISTS (
+       SELECT 1 FROM auctions
+       WHERE id = $2 AND status = 'FINALIZING'
+         AND clock_timestamp() >= end_time + interval '3 seconds'
+     )`,
+    [serverId, auctionId]
   );
 
-  return result.rows[0] ?? null;
+  return rowCount !== 0;
+}
+
+// Save the winner once every running server is done. A server that has been
+// silent for 5 seconds is dead and is not waited for. Every server may try, and
+// the status lets only one succeed.
+export async function closeAuctionIfDone(auctionId: string) {
+  await readPool.query(
+    `WITH closed AS (
+       UPDATE auctions a
+       SET status = 'CLOSED', winner_id = leading_bidder_id
+       WHERE a.id = $1 AND a.status = 'FINALIZING'
+         AND clock_timestamp() >= a.end_time + interval '3 seconds'
+         AND NOT EXISTS (
+           SELECT 1 FROM servers s
+           WHERE s.last_seen > clock_timestamp() - interval '5 seconds'
+             AND s.drained_auction_id IS DISTINCT FROM a.id
+         )
+       RETURNING id, bid_count, winner_id, highest_bid
+     )
+     SELECT pg_notify('auction_events', json_build_object(
+       'type', 'closed',
+       'auctionId', id,
+       'bidCount', bid_count,
+       'finalPrice', highest_bid,
+       'winner', (
+         SELECT json_build_object('id', u.id, 'name', u.name)
+         FROM users u WHERE u.id = winner_id
+       )
+     )::text)
+     FROM closed`,
+    [auctionId]
+  );
 }

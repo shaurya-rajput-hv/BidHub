@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { Server } from "socket.io";
 
@@ -10,6 +11,7 @@ import { joinAuctionRoom } from "./infrastructure/sockets/auction-room.js";
 import { createAuctionUpdates } from "./infrastructure/sockets/auction-updates.js";
 import { authenticateSocket } from "./infrastructure/sockets/socket-auth.middleware.js";
 import {
+  broadcastAuctionClosed,
   broadcastAuctionStatus,
   broadcastAuctionUpdate,
   initializeSocketEvents,
@@ -38,27 +40,46 @@ async function startServer() {
 
   let shownStatus = auction.status;
 
-  // Tell viewers once per change, also when the announcement was missed. The
-  // closed auction has its own message.
+  // Tell viewers once per change, also when its announcement was missed.
   function showStatus(status: string, endTime: Date) {
-    if (status === shownStatus || status === "CLOSED") return;
+    if (status === shownStatus) return;
 
     shownStatus = status;
     broadcastAuctionStatus(auction.id, status, endTime);
     console.log("Auction is now", status);
   }
 
+  function showClosed(
+    winner: { id: string; name: string } | null,
+    finalPrice: number | null
+  ) {
+    if (shownStatus === "CLOSED") return;
+
+    shownStatus = "CLOSED";
+    broadcastAuctionClosed(auction.id, winner, finalPrice);
+    console.log("Auction CLOSED. Winner:", winner?.id ?? "none");
+  }
+
+  const serverId = randomUUID(); // new on every start
+
   // Hear about every change, whichever server made it, and pass it on to the
   // viewers of this server.
   const control = createControlConnection({
     config: connection,
     auctionId: auction.id,
+    serverId,
     state,
     onBid: updates.addBid,
     onStatus: (news) => showStatus(news.status, new Date(news.endTime)),
+    onClosed: (news) => showClosed(news.winner, news.finalPrice),
     onRead: (fresh) => {
       updates.catchUp(fresh);
-      showStatus(fresh.status, fresh.endTime);
+
+      if (fresh.status === "CLOSED") {
+        showClosed(fresh.leadingBidder, fresh.highestBid);
+      } else {
+        showStatus(fresh.status, fresh.endTime);
+      }
     },
   });
   await control.start();
@@ -90,7 +111,12 @@ async function startServer() {
     });
   });
 
-  startAuctionScheduler(bids, state);
+  startAuctionScheduler({
+    serverId,
+    bids,
+    state,
+    connectedForMs: control.connectedForMs,
+  });
 
   httpServer.listen(env.PORT, () => {
     console.log(`BidHub server running on port ${env.PORT}`);

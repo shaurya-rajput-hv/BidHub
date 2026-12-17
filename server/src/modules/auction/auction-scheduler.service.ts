@@ -1,53 +1,61 @@
-import { broadcastAuctionClosed } from "../../infrastructure/sockets/socket-events.js";
 import type { BidService } from "../bids/bid.service.js";
 import type { AuctionStateCopy } from "./auction-state.js";
-import { closeAuction, moveAuctionIfDue } from "./auction.repository.js";
+import {
+  closeAuctionIfDone,
+  moveAuctionIfDue,
+  reportDone,
+} from "./auction.repository.js";
 
 const CHECK_INTERVAL_MS = 200;
 
-// Move the auction along: UPCOMING, LIVE, FINALIZING, CLOSED. The status is for
-// display. Whether a bid is on time depends only on when it arrived.
-async function checkAuction(bids: BidService, state: AuctionStateCopy) {
-  const auctionId = bids.auction.id;
-  const status = state.get()?.status;
+// After a database outage, the first server back must not close the auction
+// before the others have returned. They may still hold bids.
+const CONNECTED_BEFORE_CLOSING_MS = 5_000;
 
-  // Every server hears about the change through the control connection.
-  if (status === "UPCOMING" || status === "LIVE") {
-    await moveAuctionIfDue(auctionId);
-    return;
-  }
-
-  if (status !== "FINALIZING") return;
-
-  // Every bid this server has taken must get its answer before the winner is
-  // saved. This works for one server only.
-  if (bids.unansweredCount() > 0) return;
-
-  const closed = await closeAuction(auctionId);
-
-  if (closed) {
-    broadcastAuctionClosed(auctionId, closed.winner_id, closed.highest_bid);
-    console.log(
-      "Auction CLOSED. Winner:",
-      closed.winner_id ?? "none",
-      "Final bid:",
-      closed.highest_bid ?? "none"
-    );
-  }
+export interface AuctionSchedulerOptions {
+  serverId: string;
+  bids: BidService;
+  state: AuctionStateCopy;
+  connectedForMs: () => number;
 }
 
-export function startAuctionScheduler(
-  bids: BidService,
-  state: AuctionStateCopy
-) {
+// Move the auction along: UPCOMING, LIVE, FINALIZING, CLOSED. Every server does
+// this, and hears about each change through its control connection. Whether a
+// bid is on time depends only on when it arrived, not on the status.
+export function startAuctionScheduler({
+  serverId,
+  bids,
+  state,
+  connectedForMs,
+}: AuctionSchedulerOptions) {
+  const auctionId = bids.auction.id;
+  let reportedDone = false;
   let running = false;
+
+  async function checkAuction() {
+    const status = state.get()?.status;
+
+    if (status === "UPCOMING" || status === "LIVE") {
+      await moveAuctionIfDue(auctionId);
+      return;
+    }
+
+    // Every bid this server has taken must get its answer first.
+    if (status !== "FINALIZING" || bids.unansweredCount() > 0) return;
+
+    reportedDone ||= await reportDone(serverId, auctionId);
+
+    if (reportedDone && connectedForMs() >= CONNECTED_BEFORE_CLOSING_MS) {
+      await closeAuctionIfDone(auctionId);
+    }
+  }
 
   async function runCheck() {
     if (running) return;
     running = true;
 
     try {
-      await checkAuction(bids, state);
+      await checkAuction();
     } catch (error) {
       console.error("Auction check failed:", error);
     } finally {
@@ -56,5 +64,9 @@ export function startAuctionScheduler(
   }
 
   void runCheck();
-  setInterval(() => void runCheck(), CHECK_INTERVAL_MS);
+  const timer = setInterval(() => void runCheck(), CHECK_INTERVAL_MS);
+
+  return function stop() {
+    clearInterval(timer);
+  };
 }

@@ -31,15 +31,13 @@ export function broadcastAuctionStatus(
 
 export function broadcastAuctionClosed(
   auctionId: string,
-  winnerId: string | null,
-  finalPrice: string | number | null
+  winner: { id: string; name: string } | null,
+  finalPrice: number | null
 ) {
-  if (!socketServer) return;
-
-  socketServer.to(`auction:${auctionId}`).emit("auction:closed", {
+  socketServer?.to(`auction:${auctionId}`).emit("auction:closed", {
     auctionId,
     status: "CLOSED",
-    winnerId,
+    winner,
     finalPrice,
   });
 }

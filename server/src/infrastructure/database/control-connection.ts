@@ -5,6 +5,7 @@ import type {
   AuctionState,
   AuctionStateCopy,
   BidAnnouncement,
+  ClosedAnnouncement,
   StatusAnnouncement,
 } from "../../modules/auction/auction-state.js";
 
@@ -37,6 +38,7 @@ export interface ControlConnectionOptions {
   state: AuctionStateCopy;
   onBid?: (bid: BidAnnouncement) => void;
   onStatus?: (news: StatusAnnouncement) => void;
+  onClosed?: (news: ClosedAnnouncement) => void;
   onRead?: (state: AuctionState) => void; // the real row was read
   serverId?: string;
   heartbeatEveryMs?: number;
@@ -53,6 +55,7 @@ export function createControlConnection({
   state,
   onBid,
   onStatus,
+  onClosed,
   onRead,
   serverId = randomUUID(), // a restarted server has lost its bids, so it is new
   heartbeatEveryMs = 1_000,
@@ -61,6 +64,7 @@ export function createControlConnection({
 }: ControlConnectionOptions) {
   const stopping = new AbortController();
   let finished: Promise<void> = Promise.resolve();
+  let connectedAt: number | null = null;
 
   async function loadAuction(client: Client) {
     const { rows } = await client.query(LOAD_AUCTION, [auctionId]);
@@ -85,7 +89,10 @@ export function createControlConnection({
 
   function handleMessage(payload = "") {
     try {
-      const message = JSON.parse(payload) as BidAnnouncement | StatusAnnouncement;
+      const message = JSON.parse(payload) as
+        | BidAnnouncement
+        | StatusAnnouncement
+        | ClosedAnnouncement;
 
       if (message.auctionId !== auctionId) return;
 
@@ -95,6 +102,9 @@ export function createControlConnection({
       } else if (message.type === "status") {
         state.applyStatus(message);
         onStatus?.(message);
+      } else if (message.type === "closed") {
+        state.applyClosed(message);
+        onClosed?.(message);
       }
     } catch (error) {
       console.error("Ignored an unreadable database message:", error);
@@ -128,6 +138,7 @@ export function createControlConnection({
 
       while (!stopping.signal.aborted) {
         await client.query(HEARTBEAT, [serverId]);
+        connectedAt ??= performance.now();
         onReady();
 
         await Promise.race([
@@ -143,6 +154,7 @@ export function createControlConnection({
       }
     } finally {
       state.clear();
+      connectedAt = null;
       void client.end().catch(() => {});
     }
   }
@@ -169,6 +181,9 @@ export function createControlConnection({
       new Promise<void>((resolve) => {
         finished = keepListening(resolve);
       }),
+    // How long this connection has been working without a break.
+    connectedForMs: () =>
+      connectedAt === null ? 0 : performance.now() - connectedAt,
     async stop() {
       stopping.abort();
       await finished;

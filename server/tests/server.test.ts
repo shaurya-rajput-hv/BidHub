@@ -63,7 +63,7 @@ async function getAuction(server: TestServer) {
 }
 
 async function waitForStatus(server: TestServer, status: string) {
-  for (let i = 0; i < 150; i++) {
+  for (let i = 0; i < 300; i++) {
     const auction = await getAuction(server);
     if (auction.status === status) return auction;
     await new Promise((resolve) => setTimeout(resolve, 50));
