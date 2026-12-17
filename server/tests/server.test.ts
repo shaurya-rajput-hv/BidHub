@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { after, before, beforeEach, test } from "node:test";
 import { setupDatabase } from "../src/infrastructure/database/setup-database.js";
 import { startTestDatabase, type TestDatabase } from "./helpers/test-database.js";
@@ -188,15 +187,21 @@ test("only the auctioneer can end the auction early, and then bids are refused",
   }
 });
 
-test("a database with the old tables gives a clear message", async () => {
+test("an empty database or one with the old tables gives a clear message", async () => {
   const old = await startTestDatabase();
 
   try {
+    await assert.rejects(startTestServer(old), /npm run db:setup/);
+
+    // The part of the version 1 table that the server reads first.
     await old.pool.query(
-      await readFile(
-        "src/infrastructure/database/migrations/001_initial_schema.sql",
-        "utf8"
-      )
+      `CREATE TABLE users (id UUID PRIMARY KEY, name TEXT);
+       CREATE TABLE auctions (
+         id UUID PRIMARY KEY, title TEXT, description TEXT, image_url TEXT,
+         starting_price BIGINT, minimum_increment BIGINT, start_time TIMESTAMPTZ,
+         end_time TIMESTAMPTZ, highest_bid BIGINT, leading_bidder_id UUID,
+         status TEXT, version BIGINT
+       )`
     );
     await assert.rejects(startTestServer(old), /npm run db:setup/);
   } finally {

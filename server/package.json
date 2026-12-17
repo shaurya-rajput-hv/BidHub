@@ -12,7 +12,6 @@
     "build": "tsc",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
-    "seed": "tsx src/infrastructure/database/seed.ts",
     "test": "node --import tsx --test \"tests/**/*.test.ts\"",
     "db:setup": "tsx src/infrastructure/database/setup.ts"
   },

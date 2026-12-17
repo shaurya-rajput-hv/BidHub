@@ -14,7 +14,7 @@ const DEMO_USERS = [
 ];
 
 const SCHEMA_FILE = new URL(
-  "./migrations/multi_server_schema.sql",
+  "./migrations/001_initial_schema.sql",
   import.meta.url
 );
 
