@@ -12,8 +12,9 @@ export function createAuctionRoutes(
   const router = Router();
 
   // Anyone can see the auction and its history.
-  router.get("/", async (_req, res) => {
-    res.json({ auction: await getAuctionView() });
+  router.get("/", async (req, res) => {
+    const fresh = req.query.fresh === "1";
+    res.json({ auction: await getAuctionView({ fresh }) });
   });
   router.get("/:id/bids", createBidHistory(auctionId));
 

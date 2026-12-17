@@ -24,8 +24,10 @@ function readState(row: AuctionRow): AuctionState {
 // The auction as the page sees it. Title and description never change, so they
 // come from the row that was read at the start.
 export function createAuctionView(row: AuctionRow, state: AuctionStateCopy) {
-  return async function getAuctionView() {
-    let current = state.get();
+  // `fresh` skips the copy in memory. A browser that lost the reply to its bid
+  // needs the truth, and the copy can be slightly behind.
+  return async function getAuctionView({ fresh = false } = {}) {
+    let current = fresh ? null : state.get();
 
     // Without a known price, for example while reconnecting, ask PostgreSQL.
     if (!current) current = readState((await findAuction()) ?? row);

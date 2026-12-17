@@ -1,6 +1,11 @@
 import { apiRequest } from "./api";
 import type { AuctionResponse, BidReply, BidsResponse } from "../types/auction.types";
 
+// Straight from the database, not from a server's copy.
+export function getFreshAuction(signal?: AbortSignal): Promise<AuctionResponse> {
+  return apiRequest<AuctionResponse>("/auction?fresh=1", { signal });
+}
+
 export function getAuction(signal?: AbortSignal): Promise<AuctionResponse> {
   return apiRequest<AuctionResponse>("/auction", { signal });
 }
@@ -19,5 +24,6 @@ export function placeBid(amount: number, confirmSelfOutbid: boolean): Promise<Bi
   return apiRequest<BidReply>("/bids", {
     method: "POST",
     body: { amount, confirmSelfOutbid },
+    signal: AbortSignal.timeout(20_000), // the server itself answers within about 15
   });
 }

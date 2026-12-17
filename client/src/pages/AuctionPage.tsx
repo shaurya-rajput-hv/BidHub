@@ -2,14 +2,21 @@ import { useState, type FormEvent } from "react";
 import { useAuction } from "../hooks/useAuction";
 import { useAuth } from "../hooks/useAuth";
 import { apiRequest, ApiError } from "../services/api";
-import { placeBid } from "../services/auction.service";
-import type { BidReply } from "../types/auction.types";
+import { recoverBid, type BidOutcome } from "../lib/recover-bid";
+import { getFreshAuction, placeBid } from "../services/auction.service";
 
 const rupees = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
 const money = (paise: number) => rupees.format(paise / 100);
 
-function describe(reply: BidReply) {
+// No answer at all, or a server error: the bid may still have been saved.
+const isLostReply = (error: unknown) => !(error instanceof ApiError) || error.status >= 500;
+
+function describe(reply: BidOutcome) {
   if (reply.status === "ACCEPTED") return `Accepted: your bid of ${money(reply.amount)} was recorded.`;
+  if (reply.status === "OUTBID")
+    return `You are not leading. The price is ${money(reply.currentPrice)}.`;
+  if (reply.status === "UNKNOWN")
+    return "We could not confirm your bid. Check the current price and the recent bids.";
 
   switch (reply.reason) {
     case "BID_TOO_LOW":
@@ -46,16 +53,25 @@ export default function AuctionPage() {
     setMessage("");
     setAccepted(null);
     try {
-      const reply = await placeBid(amount, confirmSelfOutbid);
+      const send = () => placeBid(amount, confirmSelfOutbid);
+      const reply: BidOutcome = await send().catch((error) => {
+        if (!isLostReply(error)) throw error;
+        setMessage("Connection problem. Checking your bid…");
+        return recoverBid({
+          amount,
+          userId: user?.id,
+          readAuction: async () => (await getFreshAuction()).auction,
+          sendAgain: send,
+          isLostReply,
+        });
+      });
       setMessage(describe(reply));
       if (reply.status === "ACCEPTED") {
         setAccepted(reply.amount);
         form.reset();
       }
     } catch (err) {
-      // After a server error or a lost reply, the bid may still have been saved.
-      setMessage(err instanceof ApiError && err.status < 500 ? err.message :
-        "We could not confirm your bid. Check the current price before you try again.");
+      setMessage(err instanceof ApiError ? err.message : describe({ status: "UNKNOWN" }));
     } finally { setBusy(false); }
   }
 

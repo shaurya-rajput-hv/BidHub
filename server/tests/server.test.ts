@@ -228,6 +228,24 @@ test("the history comes in pages that new bids do not shift", async () => {
   }
 });
 
+test("fresh=1 reads the database, not the copy in memory", async () => {
+  const server = await startTestServer(db);
+  const getPrice = async (query = "") => {
+    const response = await fetch(`${server.url}/auction${query}`);
+    return (await response.json()).auction.currentPrice;
+  };
+
+  try {
+    // Changed without an announcement, so the copy is behind for up to 2 seconds.
+    await db.pool.query("UPDATE auctions SET starting_price = 77700, highest_bid = NULL");
+    assert.equal(await getPrice("?fresh=1"), 77_700);
+    assert.notEqual(await getPrice(), 77_700);
+  } finally {
+    await db.pool.query("UPDATE auctions SET starting_price = 10000");
+    await server.stop();
+  }
+});
+
 test("a script that sends many bids at once gets 10 through", async () => {
   const server = await startTestServer(db);
 
