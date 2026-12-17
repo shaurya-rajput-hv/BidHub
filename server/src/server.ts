@@ -10,8 +10,12 @@ import {
   joinAuctionRoom,
   joinBidderRoom,
 } from "./infrastructure/sockets/auction-room.js";
+import { createAuctionUpdates } from "./infrastructure/sockets/auction-updates.js";
 import { authenticateSocket } from "./infrastructure/sockets/socket-auth.middleware.js";
-import { initializeSocketEvents } from "./infrastructure/sockets/socket-events.js";
+import {
+  broadcastAuctionUpdate,
+  initializeSocketEvents,
+} from "./infrastructure/sockets/socket-events.js";
 import { startAuctionScheduler } from "./modules/auction/auction-scheduler.service.js";
 import { createAuctionState } from "./modules/auction/auction-state.js";
 import { findAuction } from "./modules/auction/auction.repository.js";
@@ -29,11 +33,18 @@ async function startServer() {
     throw new Error("No auction found. Run `npm run db:setup` on a new database.");
   }
 
-  // Hear about every accepted bid, whichever server it was sent to.
+  const updates = createAuctionUpdates((update) =>
+    broadcastAuctionUpdate(auction.id, update)
+  );
+
+  // Hear about every accepted bid, whichever server it was sent to, and pass it
+  // on to the viewers of this server.
   const control = createControlConnection({
     config: connection,
     auctionId: auction.id,
     state: createAuctionState(),
+    onBid: updates.addBid,
+    onRead: updates.catchUp,
   });
   await control.start();
 
@@ -48,7 +59,9 @@ async function startServer() {
 
   // Express and Socket.IO share one HTTP server.
   const httpServer = createServer(createApp(bids));
-  const io = new Server(httpServer);
+  // Without Socket.IO's HTTP fallback, whose requests could each reach another
+  // server behind Nginx.
+  const io = new Server(httpServer, { transports: ["websocket"] });
 
   initializeSocketEvents(io);
   io.use(authenticateSocket);

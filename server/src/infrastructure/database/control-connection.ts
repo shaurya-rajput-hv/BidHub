@@ -1,6 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { Client, type ClientConfig } from "pg";
 import type {
+  AuctionState,
   AuctionStateCopy,
   BidAnnouncement,
 } from "../../modules/auction/auction-state.js";
@@ -22,6 +23,8 @@ export interface ControlConnectionOptions {
   config: ClientConfig;
   auctionId: string;
   state: AuctionStateCopy;
+  onBid?: (bid: BidAnnouncement) => void;
+  onRead?: (state: AuctionState) => void; // the real row was read
   reloadEveryMs?: number;
   reconnectAfterMs?: number;
 }
@@ -32,6 +35,8 @@ export function createControlConnection({
   config,
   auctionId,
   state,
+  onBid,
+  onRead,
   reloadEveryMs = 2_000,
   reconnectAfterMs = 500,
 }: ControlConnectionOptions) {
@@ -44,7 +49,7 @@ export function createControlConnection({
 
     if (!row) throw new Error(`Auction ${auctionId} does not exist.`);
 
-    state.replace({
+    const fresh: AuctionState = {
       status: row.status,
       endTime: row.end_time,
       bidCount: Number(row.bid_count),
@@ -53,7 +58,10 @@ export function createControlConnection({
       leadingBidder: row.leader_id
         ? { id: row.leader_id, name: row.leader_name }
         : null,
-    });
+    };
+
+    state.replace(fresh);
+    onRead?.(fresh);
   }
 
   function handleMessage(payload = "") {
@@ -62,6 +70,7 @@ export function createControlConnection({
 
       if (message.type === "bid" && message.auctionId === auctionId) {
         state.applyBid(message);
+        onBid?.(message);
       }
     } catch (error) {
       console.error("Ignored an unreadable database message:", error);
