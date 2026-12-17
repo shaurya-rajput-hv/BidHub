@@ -1,5 +1,6 @@
 import express from "express";
 import cors from "cors";
+import { env } from "./config/env.js";
 import { readPool } from "./infrastructure/database/db.js";
 import { errorHandler } from "./middleware/error-handler.js";
 import cookieParser from "cookie-parser";
@@ -15,7 +16,7 @@ export function createApp(bids: BidService, getAuctionView: GetAuctionView) {
 
   app.use(
     cors({
-      origin: "http://localhost:5173",
+      origin: env.CLIENT_ORIGIN,
       credentials: true,
     })
   );

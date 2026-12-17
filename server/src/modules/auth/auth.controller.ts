@@ -39,7 +39,7 @@ export async function loginController(
     // Store JWT in an HttpOnly cookie, inaccessible to frontend JavaScript.
     res.cookie("token", result.token, {
       httpOnly: true,
-      secure: false, // Local HTTP development only.
+      secure: env.COOKIE_SECURE,
       sameSite: "lax",
       maxAge: 24 * 60 * 60 * 1000,
       path: "/",
@@ -72,7 +72,7 @@ export async function getCurrentUser(
 export function logoutController(_req: Request, res: Response) {
   res.clearCookie("token", {
     httpOnly: true,
-    secure: false,
+    secure: env.COOKIE_SECURE,
     sameSite: "lax",
     path: "/",
   });

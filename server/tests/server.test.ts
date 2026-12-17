@@ -3,7 +3,7 @@ import { after, before, beforeEach, test } from "node:test";
 import jwt from "jsonwebtoken";
 import { setupDatabase } from "../src/infrastructure/database/setup-database.js";
 import { startTestDatabase, type TestDatabase } from "./helpers/test-database.js";
-import {
+import { DEMO_PASSWORD,
   JWT_SECRET,
   startTestServer,
   type TestServer,
@@ -244,6 +244,31 @@ test("fresh=1 reads the database, not the copy in memory", async () => {
     await db.pool.query("UPDATE auctions SET starting_price = 10000");
     await server.stop();
   }
+});
+
+test("the page address and secure cookies come from the settings", async () => {
+  const server = await startTestServer(db, {
+    CLIENT_ORIGIN: "https://bids.example",
+    COOKIE_SECURE: "true",
+  });
+
+  try {
+    const response = await fetch(`${server.url}/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: ALICE, password: DEMO_PASSWORD }),
+    });
+
+    assert.match(response.headers.getSetCookie()[0], /; Secure/);
+    assert.equal(
+      response.headers.get("access-control-allow-origin"),
+      "https://bids.example"
+    );
+  } finally {
+    await server.stop();
+  }
+
+  await assert.rejects(startTestServer(db, { COOKIE_SECURE: "yes" }), /COOKIE_SECURE/);
 });
 
 test("a script that sends many bids at once gets 10 through", async () => {

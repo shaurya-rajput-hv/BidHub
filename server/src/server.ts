@@ -121,7 +121,7 @@ async function startServer() {
     connectedForMs: control.connectedForMs,
   });
 
-  httpServer.listen(env.PORT, () => {
+  httpServer.listen(env.PORT, env.HOST, () => {
     console.log(`BidHub server running on port ${env.PORT}`);
   });
 }
