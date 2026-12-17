@@ -8,12 +8,12 @@ interface LoginInput {
   password: string;
 }
 
-// Authenticate a seeded user and generate their JWT.
+// Check the password and generate their JWT.
 export async function login(input: LoginInput) {
   const email = input.email.trim().toLowerCase();
 
   const result = await readPool.query(
-    `SELECT id, name, email, password_hash
+    `SELECT id, name, email, role, password_hash
      FROM users
      WHERE email = $1`,
     [email]
@@ -35,7 +35,7 @@ export async function login(input: LoginInput) {
     return null;
   }
 
-  const token = generateToken(user.id);
+  const token = generateToken({ userId: user.id, role: user.role });
 
   // Never expose the password hash in the API response.
   return {
@@ -44,6 +44,7 @@ export async function login(input: LoginInput) {
       id: user.id,
       name: user.name,
       email: user.email,
+      role: user.role,
     },
   };
 }

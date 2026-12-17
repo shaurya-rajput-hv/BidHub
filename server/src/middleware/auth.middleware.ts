@@ -1,6 +1,6 @@
 
 import type { Response, NextFunction } from "express";
-import type { AuthenticatedRequest } from "../modules/auth/auth.types.js";
+import type { AuthenticatedRequest, Role } from "../modules/auth/auth.types.js";
 import { verifyToken } from "../modules/auth/jwt.service.js";
 // Protect routes by requiring a valid JWT in the HttpOnly cookie.
 export function authenticate(
@@ -21,6 +21,7 @@ export function authenticate(
     const decoded = verifyToken(token);
 
     req.userId = decoded.userId;
+    req.role = decoded.role;
 
     next();
   } catch {
@@ -28,4 +29,16 @@ export function authenticate(
       message: "Invalid or expired authentication token.",
     });
   }
+}
+
+// Allow only one role. Use it after authenticate.
+export function requireRole(role: Role, message: string) {
+  return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    if (req.role !== role) {
+      res.status(403).json({ message });
+      return;
+    }
+
+    next();
+  };
 }

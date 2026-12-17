@@ -55,7 +55,7 @@ export default function AuctionPage() {
   }
 
   if (!auction) return <main role="status">{error || "Loading auction…"}</main>;
-  const isAuctioneer = user?.email === "auctioneer@bidhub.test";
+  const isAuctioneer = user?.role === "AUCTIONEER";
   async function endAuction(id: string) {
     if (!window.confirm("End bidding now and finalize the winner?")) return;
     setBusy(true);

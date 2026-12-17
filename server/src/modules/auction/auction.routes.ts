@@ -1,7 +1,7 @@
 
-import { Router } from "express";
+import { Router, type Response } from "express";
 import { getAuctionController } from "./auction.controller.js";
-import { authenticate } from "../../middleware/auth.middleware.js";
+import { authenticate, requireRole } from "../../middleware/auth.middleware.js";
 import type { AuthenticatedRequest } from "../auth/auth.types.js";
 import { readPool } from "../../infrastructure/database/db.js";
 import { broadcastAuctionStatus } from "../../infrastructure/sockets/socket-events.js";
@@ -11,17 +11,16 @@ const router = Router();
 // Public route to fetch the existing auction.
 router.get("/", getAuctionController);
 
-// Only the seeded auctioneer can shorten the active round. The scheduler
-// then closes the auction just as it does at the normal end.
-router.post("/:id/end", authenticate, async (req: AuthenticatedRequest, res) => {
-  const admin = await readPool.query(
-    "SELECT 1 FROM users WHERE id = $1 AND role = 'AUCTIONEER'",
-    [req.userId],
-  );
-  if (!admin.rowCount) {
-    res.status(403).json({ message: "Auctioneer access required." });
-    return;
-  }
+// End bidding early. The scheduler then closes the auction just as it does at
+// the normal end.
+router.post(
+  "/:id/end",
+  authenticate,
+  requireRole("AUCTIONEER", "Only the auctioneer can end the auction."),
+  endAuctionEarly
+);
+
+async function endAuctionEarly(req: AuthenticatedRequest, res: Response) {
   const result = await readPool.query(
     `UPDATE auctions SET status = 'FINALIZING', end_time = LEAST(end_time, clock_timestamp())
      WHERE id::text = $1 AND status = 'LIVE' RETURNING id`,
@@ -33,6 +32,6 @@ router.post("/:id/end", authenticate, async (req: AuthenticatedRequest, res) => 
   }
   broadcastAuctionStatus(result.rows[0].id, "FINALIZING");
   res.status(202).json({ message: "Bidding ended. Finalizing results." });
-});
+}
 
 export default router;

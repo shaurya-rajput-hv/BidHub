@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
+import jwt from "jsonwebtoken";
 import { setupDatabase } from "../src/infrastructure/database/setup-database.js";
 import { startTestDatabase, type TestDatabase } from "./helpers/test-database.js";
-import { startTestServer, type TestServer } from "./helpers/test-server.js";
+import {
+  JWT_SECRET,
+  startTestServer,
+  type TestServer,
+} from "./helpers/test-server.js";
 
 const ALICE = "bidder1@bidhub.test";
 const BOB = "bidder2@bidhub.test";
@@ -182,6 +187,43 @@ test("only the auctioneer can end the auction early, and then bids are refused",
     const auction = await waitForStatus(server, "CLOSED");
     assert.equal(auction.currentPrice, 50_000);
     assert.equal(auction.leadingBidder.name, "Bidder One");
+  } finally {
+    await server.stop();
+  }
+});
+
+test("the token decides who may bid, and nobody can change their own role", async () => {
+  const server = await startTestServer(db);
+
+  try {
+    const alice = await server.login(ALICE);
+    const auctioneer = await server.login(AUCTIONEER);
+    const me = (cookie: string) =>
+      fetch(`${server.url}/auth/me`, { headers: { cookie } });
+    const { userId } = await (await me(alice)).json();
+    const bid = (cookie: string) => post(server, "/bids", cookie, { amount: 50_000 });
+
+    assert.equal((await (await me(auctioneer)).json()).role, "AUCTIONEER");
+    assert.equal((await bid(auctioneer)).code, 403);
+
+    // Alice rewrites her role but cannot sign the token again.
+    const [header, , signature] = alice.split("=")[1].split(".");
+    const payload = Buffer.from(
+      JSON.stringify({ userId, role: "AUCTIONEER", exp: 9_999_999_999 })
+    ).toString("base64url");
+    const edited = `token=${header}.${payload}.${signature}`;
+    const { id } = await getAuction(server);
+    assert.equal((await post(server, `/auction/${id}/end`, edited)).code, 401);
+
+    // A correctly signed token from before roles existed.
+    assert.equal((await bid(`token=${jwt.sign({ userId }, JWT_SECRET)}`)).code, 401);
+    assert.equal(
+      (await bid(`token=${jwt.sign({ userId, role: "BIDDER" }, "wrong-secret")}`)).code,
+      401
+    );
+
+    assert.equal((await getAuction(server)).bidHistory.length, 0);
+    assert.equal((await bid(alice)).body.status, "ACCEPTED");
   } finally {
     await server.stop();
   }

@@ -1,23 +1,26 @@
-
 import jwt from "jsonwebtoken";
 import { env } from "../../config/env.js";
+import type { TokenUser } from "./auth.types.js";
 
-// Generate a signed token containing the authenticated user's ID.
-export function generateToken(userId: string): string {
-  return jwt.sign(
-    { userId },
-    env.JWT_SECRET,
-    { expiresIn: env.JWT_EXPIRES_IN as jwt.SignOptions["expiresIn"] }
-  );
+// Create a signed token that says who the user is and what they may do.
+export function generateToken({ userId, role }: TokenUser): string {
+  return jwt.sign({ userId, role }, env.JWT_SECRET, {
+    expiresIn: env.JWT_EXPIRES_IN as jwt.SignOptions["expiresIn"],
+  });
 }
 
-// Verify the token signature and expiration.
-export function verifyToken(token: string): jwt.JwtPayload {
+// Check the signature, the expiry and the contents. Tokens from before roles
+// existed are refused, so those users log in again.
+export function verifyToken(token: string): TokenUser {
   const decoded = jwt.verify(token, env.JWT_SECRET);
 
-  if (typeof decoded === "string" || typeof decoded.userId !== "string") {
+  if (
+    typeof decoded === "string" ||
+    typeof decoded.userId !== "string" ||
+    (decoded.role !== "BIDDER" && decoded.role !== "AUCTIONEER")
+  ) {
     throw new Error("Invalid token payload");
   }
 
-  return decoded;
+  return { userId: decoded.userId, role: decoded.role };
 }

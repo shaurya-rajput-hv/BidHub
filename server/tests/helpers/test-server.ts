@@ -4,6 +4,7 @@ import type { TestDatabase } from "./test-database.js";
 import { findFreePort } from "./free-port.js";
 
 export const DEMO_PASSWORD = "BidHubDemo@2026";
+export const JWT_SECRET = "test-secret";
 
 export interface TestServer {
   url: string;
@@ -28,7 +29,7 @@ export async function startTestServer(
       DB_NAME: db.config.database,
       DB_USER: db.config.user,
       DB_PASSWORD: db.config.password,
-      JWT_SECRET: "test-secret",
+      JWT_SECRET,
       JWT_EXPIRES_IN: "1h",
       ARRIVAL_CLOCK: "node",
       ...settings,

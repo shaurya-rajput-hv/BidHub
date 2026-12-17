@@ -1,12 +1,17 @@
 import { Router } from "express";
-import { authenticate } from "../../middleware/auth.middleware.js";
+import { authenticate, requireRole } from "../../middleware/auth.middleware.js";
 import { createSubmitBid } from "./bid.controller.js";
 import type { BidService } from "./bid.service.js";
 
 export function createBidRoutes(bids: BidService) {
   const router = Router();
 
-  router.post("/", authenticate, createSubmitBid(bids));
+  router.post(
+    "/",
+    authenticate,
+    requireRole("BIDDER", "Only bidders can place bids."),
+    createSubmitBid(bids)
+  );
 
   return router;
 }

@@ -55,16 +55,17 @@ export async function loginController(
 }
 
 
-// GET /auth/me — returns the authenticated user's ID.
+// GET /auth/me returns who the token belongs to.
 export async function getCurrentUser(
   req: AuthenticatedRequest,
   res: Response
 ) {
-  const { rows } = await readPool.query("SELECT email FROM users WHERE id = $1", [req.userId]);
-  res.json({
-    userId: req.userId,
-    email: rows[0]?.email,
-  });
+  const { rows } = await readPool.query(
+    "SELECT name FROM users WHERE id = $1",
+    [req.userId]
+  );
+
+  res.json({ userId: req.userId, name: rows[0]?.name, role: req.role });
 }
 
 // POST /auth/logout

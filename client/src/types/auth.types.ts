@@ -1,7 +1,10 @@
+export type Role = "BIDDER" | "AUCTIONEER";
+
 export interface User {
   id: string;
   name: string;
   email: string;
+  role: Role;
 }
 
 export interface LoginRequest {
@@ -16,7 +19,8 @@ export interface LoginResponse {
 
 export interface CurrentUserResponse {
   userId: string;
-  email?: string;
+  name?: string;
+  role: Role;
 }
 
 export interface LogoutResponse {
@@ -26,5 +30,5 @@ export interface LogoutResponse {
 export interface AuthenticatedUser {
   id: string;
   name?: string;
-  email?: string;
+  role: Role;
 }

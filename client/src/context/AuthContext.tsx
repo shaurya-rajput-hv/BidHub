@@ -41,7 +41,8 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
         setUser({
           id: response.userId,
-          email: response.email,
+          name: response.name,
+          role: response.role,
         });
       } catch {
         setUser(null);
@@ -59,7 +60,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     setUser({
       id: response.user.id,
       name: response.user.name,
-      email: response.user.email,
+      role: response.user.role,
     });
   }, []);
 
