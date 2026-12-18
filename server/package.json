@@ -7,7 +7,7 @@
     "test": "tests"
   },
   "scripts": {
-    "demo": "node scripts/browser-demo.mjs",
+    "demo": "node scripts/cluster.mjs --demo",
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
@@ -15,7 +15,10 @@
     "test": "node --import tsx --test \"tests/**/*.test.ts\"",
     "db:setup": "tsx src/infrastructure/database/setup.ts",
     "cluster": "node scripts/cluster.mjs",
-    "test:load": "node --import tsx --test tests/last-second.load.ts"
+    "test:load": "node --import tsx --test tests/last-second.load.ts",
+    "demo:bids": "node scripts/demo-bids.mjs",
+    "demo:crash": "node scripts/demo-crash.mjs",
+    "demo:temporary": "node scripts/browser-demo.mjs"
   },
   "keywords": [],
   "author": "",

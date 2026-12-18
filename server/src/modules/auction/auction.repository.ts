@@ -1,7 +1,7 @@
 
 import { readPool } from "../../infrastructure/database/db.js";
 
-// Fetch the existing auction and its leading bidder.
+// Fetch the newest auction and its leading bidder.
 export async function findAuction() {
   const result = await readPool.query(
     `SELECT
@@ -20,6 +20,7 @@ export async function findAuction() {
        u.name AS leading_bidder_name
      FROM auctions a
      LEFT JOIN users u ON u.id = a.leading_bidder_id
+     ORDER BY a.start_time DESC, a.id
      LIMIT 1`
   );
 
