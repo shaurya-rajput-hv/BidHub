@@ -17,8 +17,7 @@
     "cluster": "node scripts/cluster.mjs",
     "test:load": "node --import tsx --test tests/last-second.load.ts",
     "demo:bids": "node scripts/demo-bids.mjs",
-    "demo:crash": "node scripts/demo-crash.mjs",
-    "demo:temporary": "node scripts/browser-demo.mjs"
+    "demo:crash": "node scripts/demo-crash.mjs"
   },
   "keywords": [],
   "author": "",

@@ -6,9 +6,6 @@ node_modules/
 .env.*
 !.env.example
 
-# Authentication cookies
-server/cookies*.txt
-
 # Build files
 dist/
 build/
