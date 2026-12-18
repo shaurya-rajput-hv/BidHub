@@ -16,6 +16,7 @@ export function useAuction() {
     shown: PAGE_SIZE,
   });
   const [connected, setConnected] = useState(false);
+  const [clockOffset, setClockOffset] = useState(0); // server time minus ours
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -43,10 +44,12 @@ export function useAuction() {
 
       try {
         const { auction } = await getAuction(signal);
+        const offset = Date.parse(auction.serverTime) - Date.now();
         const { bids } = await getBids(auction.id, undefined, signal);
         if (signal.aborted) return;
 
         dispatch({ type: "loaded", auction, bids });
+        setClockOffset(offset);
         newestBid = Math.max(newestBid ?? 0, bids[0]?.bidNumber ?? 0);
         setError("");
       } catch {
@@ -113,5 +116,5 @@ export function useAuction() {
     }
   }, [auctionId, oldest]);
 
-  return { auction, bids, connected, error, hasOlder: oldest > 1, showOlder };
+  return { auction, bids, clockOffset, connected, error, hasOlder: oldest > 1, showOlder };
 }

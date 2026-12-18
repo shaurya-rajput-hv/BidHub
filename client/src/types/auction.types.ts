@@ -20,6 +20,7 @@ export interface Auction {
   status: AuctionStatus;
   startTime: string;
   endTime: string;
+  serverTime: string; // when the server sent this
   currentPrice: number;
   minimumNextBid: number;
   leadingBidder: AuctionBidder | null;

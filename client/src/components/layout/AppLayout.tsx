@@ -14,10 +14,10 @@ export default function AppLayout() {
     finally { setBusy(false); }
   }
   return <>
-    <header><strong>BidHub</strong><div className="row">
+    <header><div className="bar"><strong className="brand">BidHub</strong><div className="row">
       <span>{user?.name ?? "Bidder"}</span>
-      <button onClick={signOut} disabled={busy}>{busy ? "Signing out…" : "Sign out"}</button>
-    </div>{error && <p role="alert">{error}</p>}</header>
+      <button className="secondary" onClick={signOut} disabled={busy}>{busy ? "Signing out…" : "Sign out"}</button>
+    </div></div>{error && <p role="alert">{error}</p>}</header>
     <Outlet />
   </>;
 }

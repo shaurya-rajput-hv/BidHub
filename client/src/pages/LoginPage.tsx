@@ -23,13 +23,13 @@ export default function LoginPage() {
     }
   }
   return <main className="login">
-    <strong>BidHub</strong>
-    <h1>Sign in</h1>
-    <form onSubmit={submit}>
+    <strong className="brand">BidHub</strong>
+    <form className="card" onSubmit={submit}>
+      <h1>Sign in</h1>
       <label>Email<input type="email" name="email" autoComplete="username" required /></label>
       <label>Password<input type="password" name="password" autoComplete="current-password" required /></label>
-      {error && <p role="alert">{error}</p>}
-      <button disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
+      {error && <p role="alert" className="notice bad">{error}</p>}
+      <button className="wide" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
     </form>
   </main>;
 }

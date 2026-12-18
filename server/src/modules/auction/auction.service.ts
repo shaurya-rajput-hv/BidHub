@@ -40,6 +40,7 @@ export function createAuctionView(row: AuctionRow, state: AuctionStateCopy) {
       status: current.status,
       startTime: row.start_time as Date,
       endTime: current.endTime,
+      serverTime: new Date(), // for the countdown on the page
       currentPrice: current.highestBid ?? current.minimumNextBid,
       minimumNextBid: current.minimumNextBid,
       leadingBidder: current.leadingBidder,

@@ -22,6 +22,7 @@ const auction = (bidCount: number, status: "LIVE" | "FINALIZING" = "LIVE") => ({
   status,
   startTime: "",
   endTime: "10:30",
+  serverTime: "",
   currentPrice: bidCount * 100,
   minimumNextBid: bidCount * 100 + 1,
   leadingBidder: alice,
