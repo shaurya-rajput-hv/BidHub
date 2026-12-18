@@ -1,17 +1,40 @@
 # Dependencies
 node_modules/
 
-# Environment variables and secrets
+# Secrets: copy server/.env.example to server/.env
 .env
 .env.*
 !.env.example
+cookies*.txt
 
-# Build files
+# Build output
 dist/
+dist-ssr/
 build/
+*.tsbuildinfo
 
-# macOS
-.DS_Store
 # Files that Nginx writes while it runs
 nginx/temp/
 nginx/*.pid
+
+# Logs and test output
+logs/
+*.log
+coverage/
+
+# Local notes and presentations, not part of the code
+/ARCHITECTURE.md
+/CONCEPTS.md
+/IMPLEMENTATION_PLAN.md
+/SOLUTION.md
+/RUN_DEMO.md
+*.pptx
+
+# Editors and operating systems
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.sw?
+*.local
+.DS_Store
+Thumbs.db
