@@ -13,7 +13,7 @@ Browsers ──► Nginx ──► Server A ──┐
 
 1. **Nginx** writes the arrival time on every request and sends it to the less busy server.
 2. **A server** refuses bids that are late or clearly too low. It sends the others to PostgreSQL, five at a time.
-3. **PostgreSQL** decides. One SQL statement locks the auction's row, checks the bid, saves it and announces it. Only PostgreSQL can accept a bid.
+3. **PostgreSQL** decides. One SQL statement l  ocks the auction's row, checks the bid, saves it and announces it. Only PostgreSQL can accept a bid.
 4. **The bidder** gets the final result as the reply to the request.
 5. **Every server** hears the announcement and tells its own viewers over WebSocket.
 
@@ -32,6 +32,16 @@ Browsers ──► Nginx ──► Server A ──┐
 `UPCOMING` → `LIVE` → `FINALIZING` → `CLOSED`
 
 Any server can make each change, and PostgreSQL lets only one succeed. Each server writes "I'm alive" to the database every second. One that is silent for 5 seconds is not waited for.
+
+### What people see
+
+| Who | On the page |
+|---|---|
+| Everyone | The price, the highest bidder, a countdown and the bid history, all updated live |
+| A bidder | Whether they lead or were outbid, buttons that fill in an amount, and a question before raising their own bid |
+| The auctioneer | A button to end the auction early, instead of the bid form |
+
+The countdown follows the server's clock, so a wrong clock on someone's computer does not matter. It is only for display: the server decides whether a bid is on time.
 
 ### When something breaks
 
@@ -63,6 +73,8 @@ cp .env.example .env            # fill in DB_USER, DB_PASSWORD and JWT_SECRET
 npm run db:setup
 ```
 
+If `createdb` is not found on a Mac, use its full path, such as `/Library/PostgreSQL/19/bin/createdb -h localhost -U postgres bidhub`.
+
 This creates the tables, one auction that runs for an hour, and these users. The password of each is `BidHubDemo@2026`.
 
 | User | Can |
@@ -81,7 +93,9 @@ cd server && npm run dev
 cd client && npm run dev
 ```
 
-To run the auction again, stop the servers, run this SQL, and start them:
+In development, use `localhost:5173` and not `127.0.0.1:5173`. Port 3000 is the API and only shows data.
+
+Servers use the newest auction. To run the same one again, stop the servers, run this SQL, and start them:
 
 ```sql
 BEGIN;
@@ -92,7 +106,27 @@ UPDATE auctions SET status = 'UPCOMING', start_time = now(), end_time = now() + 
 COMMIT;
 ```
 
-For a quick look without changing your auction, `npm run demo` in `server` starts a temporary one and removes it when you press Ctrl+C.
+### Demo
+
+Run these in `server`, each in its own terminal:
+
+| Command | What it does |
+|---|---|
+| `npm run demo` | Adds a new one-hour auction and starts two servers and Nginx at `http://127.0.0.1:8080` |
+| `npm run demo:bids` | Two people bid once a second. Each line shows which server answered |
+| `npm run demo:crash` | Crashes server 3002, or `npm run demo:crash 3001`. It starts again after 15 seconds, and bidding continues on the other one |
+
+Stop it with Ctrl+C or by closing the terminal. Older auctions and their bids stay in the database.
+
+### If it does not start
+
+| Message | What to do |
+|---|---|
+| "This database does not have the new tables" | `DB_NAME` points to an old or empty database. Create a new one, set `DB_NAME` to it and run `npm run db:setup` |
+| "This database already has tables" | Setup never changes an existing database. Use a new, empty one |
+| `password authentication failed` | Check `DB_USER` and `DB_PASSWORD` in `server/.env` |
+| `EADDRINUSE` | The server is already running in another terminal |
+| "Nginx was not found" | Install Nginx, or set `NGINX_BIN` to its path |
 
 ### Settings
 
@@ -112,7 +146,7 @@ The page finds the API through `VITE_API_URL` when it is built. `npm run cluster
 |---|---|
 | `npm test` in `server` | Runs the real servers on a temporary PostgreSQL, including crashes and a database outage. The Nginx tests are skipped if Nginx is not installed |
 | `npm run test:load` in `server` | Sends 2,000 bids in the last second through Nginx. Needs Nginx |
-| `npm test` in `client` | Checks the live page's rules and the recovery from lost replies |
+| `npm test` in `client` | Checks the live page's rules, the countdown and the recovery from lost replies |
 | `npm run typecheck` in `server`, `npm run lint` in `client` | Check the code |
 
 `NGINX_BIN` can point to Nginx if it is not in your `PATH`.
@@ -138,7 +172,7 @@ Amounts are whole paise: `50000` is ₹500.00. Through Nginx, every path starts 
 | Request | Who | Answer |
 |---|---|---|
 | `POST /auth/login`, `POST /auth/logout`, `GET /auth/me` | Everyone, logged in, logged in | The login is an HttpOnly cookie |
-| `GET /auction` | Everyone | The auction, from memory. `?fresh=1` reads the database |
+| `GET /auction` | Everyone | The auction, from memory, with the server's time for the countdown. `?fresh=1` reads the database |
 | `GET /auction/:id/bids?limit=10&before=31` | Everyone | Accepted bids, newest first |
 | `POST /bids` with `{ amount, confirmSelfOutbid }` | Bidders | The final result |
 | `POST /auction/:id/end` | The auctioneer | `202`, or `409` if it is not live |
@@ -173,7 +207,9 @@ WebSocket messages, through Socket.IO and for logged-in users:
 | [`server/src/modules/auction/`](./server/src/modules/auction) | Starting, ending and closing the auction, and the history |
 | [`server/src/infrastructure/database/control-connection.ts`](./server/src/infrastructure/database/control-connection.ts) | Announcements, the copy of the price and "I'm alive" |
 | [`server/src/infrastructure/database/migrations/`](./server/src/infrastructure/database/migrations) | The tables |
-| [`client/src/hooks/useAuction.ts`](./client/src/hooks/useAuction.ts) | The live page |
+| [`client/src/pages/AuctionPage.tsx`](./client/src/pages/AuctionPage.tsx) | The auction page |
+| [`client/src/components/`](./client/src/components) | Its parts: the bid form, the countdown, the history and the dialogs |
+| [`client/src/hooks/useAuction.ts`](./client/src/hooks/useAuction.ts) | Loads the auction and keeps it live |
 | [`client/src/lib/recover-bid.ts`](./client/src/lib/recover-bid.ts) | What happens when a reply is lost |
 
 ## Limits
