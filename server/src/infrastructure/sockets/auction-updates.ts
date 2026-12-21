@@ -1,18 +1,20 @@
 import type {
   AuctionState,
   BidAnnouncement,
+  Bidder,
 } from "../../modules/auction/auction-state.js";
 
 // What every viewer receives. The names match GET /auction.
 export interface AuctionUpdate {
   currentPrice: number;
   minimumNextBid: number;
-  leadingBidder: { id: string; name: string } | null;
+  leadingBidder: Bidder | null;
+  version: number;
   bidCount: number;
   newBids: {
     bidNumber: number;
     amount: number;
-    bidder: { id: string; name: string };
+    bidder: Bidder;
     receivedAt: string;
   }[];
 }
@@ -37,24 +39,25 @@ export function createAuctionUpdates(
   }
 
   return {
-    // A bid was announced by PostgreSQL.
+    // PostgreSQL announced a new leader.
     addBid(bid: BidAnnouncement) {
-      if (bid.bidNumber <= lastListed) return;
+      if (bid.isNew && bid.bidCount > lastListed) {
+        lastListed = bid.bidCount;
+        newBids.push({
+          bidNumber: bid.bidCount,
+          amount: bid.highestBid,
+          bidder: bid.leadingBidder,
+          receivedAt: bid.receivedAt,
+        });
+      }
 
-      lastListed = bid.bidNumber;
-      newBids.push({
-        bidNumber: bid.bidNumber,
-        amount: bid.highestBid,
-        bidder: bid.leadingBidder,
-        receivedAt: bid.receivedAt,
-      });
-
-      if (!latest || bid.bidNumber > latest.bidCount) {
+      if (!latest || bid.version > latest.version) {
         latest = {
           currentPrice: bid.highestBid,
           minimumNextBid: bid.minimumNextBid,
           leadingBidder: bid.leadingBidder,
-          bidCount: bid.bidNumber,
+          version: bid.version,
+          bidCount: bid.bidCount,
         };
       }
 
@@ -66,12 +69,13 @@ export function createAuctionUpdates(
     catchUp(state: AuctionState) {
       const isFirst = latest === null;
 
-      if (latest && state.bidCount <= latest.bidCount) return;
+      if (latest && state.version <= latest.version) return;
 
       latest = {
         currentPrice: state.highestBid ?? state.minimumNextBid,
         minimumNextBid: state.minimumNextBid,
         leadingBidder: state.leadingBidder,
+        version: state.version,
         bidCount: state.bidCount,
       };
 

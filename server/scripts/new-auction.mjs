@@ -17,9 +17,9 @@ export async function createAuction() {
   try {
     await db.query(
       `INSERT INTO auctions (
-         title, description, starting_price, minimum_increment, start_time, end_time
+         title, description, image_url, starting_price, minimum_increment, start_time, end_time
        )
-       VALUES ('Vintage watch', 'Demo auction', 10000, 100, now(), now() + interval '1 hour')`
+       VALUES ('Vintage watch', 'Demo auction', '/vintage-watch.jpg', 10000, 100, now(), now() + interval '1 hour')`
     );
   } finally {
     await db.end();

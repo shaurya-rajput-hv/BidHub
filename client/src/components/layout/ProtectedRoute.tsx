@@ -8,7 +8,7 @@ function ProtectedRoute() {
   if (isLoading) {
     return (
       <main role="status">
-        <p>Checking authentication...</p>
+        <p>Checking authentication…</p>
       </main>
     );
   }

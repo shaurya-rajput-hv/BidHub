@@ -32,9 +32,11 @@ export function createBidHistory(auctionId: string) {
     }
 
     const { rows } = await readPool.query(
-      `SELECT b.bid_number, b.amount, b.received_at, u.id AS bidder_id, u.name AS bidder_name
+      `SELECT b.bid_number, b.amount, b.received_at, u.id AS bidder_id,
+         u.name AS bidder_name, p.bidder_number
        FROM bids b
        JOIN users u ON u.id = b.user_id
+       JOIN participants p ON p.auction_id = b.auction_id AND p.user_id = b.user_id
        WHERE b.auction_id = $1 AND ($2::bigint IS NULL OR b.bid_number < $2)
        ORDER BY b.bid_number DESC
        LIMIT $3`,
@@ -45,7 +47,7 @@ export function createBidHistory(auctionId: string) {
       bids: rows.map((row) => ({
         bidNumber: Number(row.bid_number),
         amount: Number(row.amount),
-        bidder: { id: row.bidder_id, name: row.bidder_name },
+        bidder: { id: row.bidder_id, name: row.bidder_name, number: row.bidder_number },
         receivedAt: row.received_at,
       })),
     });

@@ -3,7 +3,7 @@ import { isTemporaryDatabaseError } from "../../infrastructure/database/temporar
 import type { AuctionStateCopy } from "../auction/auction-state.js";
 import { judgeBid, type BidOutcome, type BidToJudge } from "./judge-bid.js";
 
-// The times never change, so they are read once when the server starts.
+// As they were when the server started. The end can only move earlier.
 export interface BiddingWindow {
   id: string;
   startTime: Date;
@@ -14,13 +14,8 @@ export type NewBid = Omit<BidToJudge, "auctionId">;
 
 export type BidReply =
   | BidOutcome
-  // Refused by this server without asking PostgreSQL.
-  | {
-      status: "REJECTED";
-      reason: "TOO_EARLY" | "TOO_LATE" | "HIGHER_BID_WAITING";
-      amount: number;
-    }
-  // The database did not answer. The bid may or may not have been saved.
+  // No answer from the database, or too busy. The bid may or may not be saved.
+  // Nginx tries the other server, and writes the bid down if that fails too.
   | { status: "NOT_CONFIRMED"; amount: number };
 
 interface WaitingBid {
@@ -40,16 +35,9 @@ export interface BidServiceOptions {
   log?: (entry: Record<string, unknown>) => void;
 }
 
-// The door: was the bid made while the auction was open? PostgreSQL checks this
-// again, because the auctioneer can end the auction early.
-export function checkArrival(
-  auction: BiddingWindow,
-  receivedAt: Date
-): "TOO_EARLY" | "TOO_LATE" | null {
-  if (receivedAt < auction.startTime) return "TOO_EARLY";
-  if (receivedAt >= auction.endTime) return "TOO_LATE";
-  return null;
-}
+// Only the order of judging. PostgreSQL decides who leads, also between equal bids.
+const isBetter = (a: NewBid, b: NewBid) =>
+  a.amount > b.amount || (a.amount === b.amount && a.receivedAt < b.receivedAt);
 
 export function createBidService({
   pool,
@@ -57,19 +45,24 @@ export function createBidService({
   state,
   maxJudging = pool.options.max,
   maxWaiting = 10_000,
-  retryForMs = 15_000,
-  retryDelayMs = 250,
+  retryForMs = 500, // Nginx stops waiting soon after this
+  retryDelayMs = 100,
   log = (entry) => console.log(JSON.stringify(entry)),
 }: BidServiceOptions) {
-  // Both hold bids that have no reply yet. A Set keeps the order of arrival.
+  // Both hold bids that have no reply yet.
   const waiting = new Set<WaitingBid>();
   const judging = new Set<WaitingBid>();
 
+  // The door: was the bid made while the auction was open? PostgreSQL checks
+  // this again.
+  function checkArrival(receivedAt: Date): "TOO_EARLY" | "TOO_LATE" | null {
+    if (receivedAt < auction.startTime) return "TOO_EARLY";
+    if (receivedAt >= (state.get()?.endTime ?? auction.endTime)) return "TOO_LATE";
+    return null;
+  }
+
   function placeBid(bid: NewBid): Promise<BidReply> {
-    const refusal = checkArrival(auction, bid.receivedAt);
-    const refused: BidReply | null = refusal
-      ? { status: "REJECTED", reason: refusal, amount: bid.amount }
-      : rejectIfTooLow(bid); // check 1
+    const refused = rejectIfTooLow(bid); // check 1
 
     if (refused) {
       logUnlessAccepted(bid, refused);
@@ -86,17 +79,10 @@ export function createBidService({
         },
       };
 
+      // Full is not a refusal: any of these bids may be the highest.
       if (judging.size >= maxJudging && waiting.size >= maxWaiting) {
-        // Full: the lowest bid leaves, so a possible winner is never refused.
-        const lowest = findLowestWaiting();
-
-        if (!lowest || bid.amount <= lowest.bid.amount) {
-          refuseForHigherBid(entry);
-          return;
-        }
-
-        waiting.delete(lowest);
-        refuseForHigherBid(lowest);
+        entry.reply({ status: "NOT_CONFIRMED", amount: bid.amount });
+        return;
       }
 
       waiting.add(entry);
@@ -106,11 +92,21 @@ export function createBidService({
 
   // Uses this server's copy of the price, which can be a moment old. The price
   // only rises, so a bid that is too low for an old price is too low for the
-  // real one. A bid that looks high enough still has to be judged.
-  function rejectIfTooLow(bid: NewBid): BidReply | null {
+  // real one. Anything that could still lead goes to PostgreSQL, and so does a
+  // copy of a saved bid, because that one is accepted whatever the price is now.
+  function rejectIfTooLow(bid: NewBid): BidOutcome | null {
     const known = state.get();
 
-    if (!known || bid.amount >= known.minimumNextBid) return null;
+    if (!known || known.status === "CLOSED" || known.status === "VOID") return null;
+    if (bid.amount >= known.minimumNextBid) return null;
+    if (
+      bid.amount === known.highestBid &&
+      known.leadingReceivedAt &&
+      bid.receivedAt <= known.leadingReceivedAt
+    ) {
+      return null;
+    }
+    if (state.isSaved(bid.bidId)) return null;
 
     return {
       status: "REJECTED",
@@ -123,20 +119,32 @@ export function createBidService({
     };
   }
 
+  // Update the copy at once, so the next waiting bid sees the new price.
+  const judge = (bid: NewBid) =>
+    judgeBid(pool, { ...bid, auctionId: auction.id }, state.applyBid);
+
+  // The best waiting bid goes first. Once it is saved, check 2 refuses the lower
+  // ones without asking PostgreSQL, so a rush needs only a few saves.
   function judgeNext() {
-    for (const entry of waiting) {
-      if (judging.size >= maxJudging) return;
+    while (judging.size < maxJudging) {
+      let best: WaitingBid | null = null;
 
-      waiting.delete(entry);
+      for (const entry of waiting) {
+        // Check 2: the price may have risen while this bid was waiting.
+        const tooLow = rejectIfTooLow(entry.bid);
 
-      // Check 2: the price may have risen while this bid was waiting.
-      const tooLow = rejectIfTooLow(entry.bid);
-
-      if (tooLow) {
-        entry.reply(tooLow);
-        continue;
+        if (tooLow) {
+          waiting.delete(entry);
+          entry.reply(tooLow);
+        } else if (!best || isBetter(entry.bid, best.bid)) {
+          best = entry;
+        }
       }
 
+      if (!best) return;
+
+      const entry = best;
+      waiting.delete(entry);
       judging.add(entry);
 
       void judgeUntilAnswered(entry).then((reply) => {
@@ -147,29 +155,14 @@ export function createBidService({
     }
   }
 
-  // Keeps trying while the database is away, so the bidder does not have to.
-  // The bid keeps its arrival time, so it stays on time.
+  // Tries again for a moment. Judging a bid twice is safe because of its ID.
   async function judgeUntilAnswered({
     bid,
     retryUntil,
   }: WaitingBid): Promise<BidReply> {
-    for (let attempt = 1; ; attempt++) {
+    for (;;) {
       try {
-        // Update the copy at once, so the next waiting bid sees the new price.
-        const outcome = await judgeBid(
-          pool,
-          { ...bid, auctionId: auction.id },
-          state.applyBid
-        );
-
-        // An earlier attempt may have been saved just before the connection
-        // broke. Then this attempt is refused, but the bid was accepted.
-        if (attempt > 1 && outcome.status === "REJECTED" && (await isSaved(bid))) {
-          const { reason: _reason, ...state } = outcome;
-          return { ...state, status: "ACCEPTED" };
-        }
-
-        return outcome;
+        return await judge(bid);
       } catch (error) {
         if (!isTemporaryDatabaseError(error) || performance.now() >= retryUntil) {
           console.error("Could not confirm a bid:", error);
@@ -181,35 +174,6 @@ export function createBidService({
     }
   }
 
-  async function isSaved(bid: NewBid) {
-    const { rowCount } = await pool.query(
-      `SELECT 1 FROM bids
-       WHERE auction_id = $1 AND user_id = $2 AND amount = $3 AND received_at = $4`,
-      [auction.id, bid.userId, bid.amount, bid.receivedAt]
-    );
-
-    return rowCount !== 0;
-  }
-
-  function findLowestWaiting() {
-    let lowest: WaitingBid | undefined;
-
-    for (const entry of waiting) {
-      // For equal amounts the later bid counts as lower.
-      if (!lowest || entry.bid.amount <= lowest.bid.amount) lowest = entry;
-    }
-
-    return lowest;
-  }
-
-  function refuseForHigherBid(entry: WaitingBid) {
-    entry.reply({
-      status: "REJECTED",
-      reason: "HIGHER_BID_WAITING",
-      amount: entry.bid.amount,
-    });
-  }
-
   // Accepted bids are in the database. This log is the only record of the rest.
   function logUnlessAccepted(bid: NewBid, reply: BidReply) {
     if (reply.status === "ACCEPTED") return;
@@ -219,6 +183,7 @@ export function createBidService({
       result: reply.status === "REJECTED" ? reply.reason : reply.status,
       auctionId: auction.id,
       userId: bid.userId,
+      bidId: bid.bidId,
       amount: bid.amount,
       receivedAt: bid.receivedAt.toISOString(),
     });
@@ -226,8 +191,14 @@ export function createBidService({
 
   return {
     auction,
+    checkArrival,
     placeBid,
-    // Bids taken but not answered yet. The auction must not close before zero.
+    // For a bid from Nginx's log. Throws when there is no answer, so that the
+    // caller tries again and never skips it.
+    async judgeLogged(bid: NewBid) {
+      if (!rejectIfTooLow(bid)) await judge(bid);
+    },
+    // Bids taken but not answered yet.
     unansweredCount: () => waiting.size + judging.size,
   };
 }

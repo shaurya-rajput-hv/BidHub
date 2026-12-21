@@ -7,7 +7,6 @@ import cookieParser from "cookie-parser";
 import authRoutes from "./modules/auth/auth.routes.js";
 import { createAuctionRoutes } from "./modules/auction/auction.routes.js";
 import type { GetAuctionView } from "./modules/auction/auction.service.js";
-import { createBidDoor } from "./modules/bids/bid.controller.js";
 import { createBidRoutes } from "./modules/bids/bid.routes.js";
 import type { BidService } from "./modules/bids/bid.service.js";
 
@@ -20,7 +19,7 @@ export function createApp(bids: BidService, getAuctionView: GetAuctionView) {
       credentials: true,
     })
   );
-  app.use("/bids", createBidDoor(bids));
+  app.use("/auction", createBidRoutes(bids)); // first: it stops late bids early
   app.use(express.json());
   app.use(cookieParser());
 
@@ -43,7 +42,6 @@ export function createApp(bids: BidService, getAuctionView: GetAuctionView) {
 
   app.use("/auth", authRoutes);
   app.use("/auction", createAuctionRoutes(bids.auction.id, getAuctionView));
-  app.use("/bids", createBidRoutes(bids));
 
   app.use(errorHandler);
 

@@ -1,52 +1,111 @@
 import type { BidService } from "../bids/bid.service.js";
+import type { UnansweredLog } from "../bids/unanswered-log.js";
 import type { AuctionStateCopy } from "./auction-state.js";
 import {
-  closeAuctionIfDone,
+  closeAuction,
   moveAuctionIfDue,
-  reportDone,
+  rememberNginx,
+  saveEndProof,
+  voidAuction,
 } from "./auction.repository.js";
+import type { NginxWatch } from "./nginx-watch.js";
 
 const CHECK_INTERVAL_MS = 200;
 
-// After a database outage, the first server back must not close the auction
-// before the others have returned. They may still hold bids.
-const CONNECTED_BEFORE_CLOSING_MS = 5_000;
+// Another server may have seen Nginx work across the end, and still has to save
+// that. Give it this long, counted while PostgreSQL works.
+const WAIT_FOR_PROOF_MS = 5_000;
+
+// A result that cannot be proven by then never will be.
+const GIVE_UP_MS = 60_000;
 
 export interface AuctionSchedulerOptions {
-  serverId: string;
   bids: BidService;
   state: AuctionStateCopy;
   connectedForMs: () => number;
+  // Only behind Nginx. Without it there is one server, whose own clock counts.
+  nginx?: { watch: NginxWatch; log: UnansweredLog };
 }
 
-// Move the auction along: UPCOMING, LIVE, FINALIZING, CLOSED. Every server does
-// this, and hears about each change through its control connection. Whether a
-// bid is on time depends only on when it arrived, not on the status.
+// Move the auction along: UPCOMING, LIVE, FINALIZING, and then CLOSED or VOID.
+// Every server does this, PostgreSQL lets one succeed, and all hear about it.
 export function startAuctionScheduler({
-  serverId,
   bids,
   state,
   connectedForMs,
+  nginx,
 }: AuctionSchedulerOptions) {
   const auctionId = bids.auction.id;
-  let reportedDone = false;
+  let finalizingSince: number | null = null;
+  let confirmedIdentity: string | null = null;
   let running = false;
 
   async function checkAuction() {
-    const status = state.get()?.status;
+    const known = state.get();
+    if (!known) return;
 
-    if (status === "UPCOMING" || status === "LIVE") {
+    if (known.status === "UPCOMING" || known.status === "LIVE") {
+      if (known.status === "LIVE") await checkNginx();
+      else nginx?.watch.forgetClockJump(); // harmless before the start
       await moveAuctionIfDue(auctionId);
       return;
     }
 
-    // Every bid this server has taken must get its answer first.
-    if (status !== "FINALIZING" || bids.unansweredCount() > 0) return;
+    if (known.status !== "FINALIZING") {
+      nginx?.watch.stop();
+      nginx?.log.stop();
+      return;
+    }
 
-    reportedDone ||= await reportDone(serverId, auctionId);
+    if (!nginx) {
+      if (bids.unansweredCount() === 0) await closeAuction(auctionId, null);
+      return;
+    }
 
-    if (reportedDone && connectedForMs() >= CONNECTED_BEFORE_CLOSING_MS) {
-      await closeAuctionIfDone(auctionId);
+    await finishWithProof(nginx, known.endTime);
+  }
+
+  // A restarted Nginx has lost the bids it held, and nobody knows which. After a
+  // clock jump, nobody knows which arrival times are right.
+  async function checkNginx() {
+    if (!nginx) return;
+
+    const jump = nginx.watch.clockJump();
+    if (jump > 0) {
+      await voidAuction(auctionId, `Nginx's clock jumped by ${jump} ms.`);
+      return;
+    }
+
+    const identity = nginx.watch.identity();
+    if (!identity || identity === confirmedIdentity) return;
+
+    if (await rememberNginx(auctionId, identity)) confirmedIdentity = identity;
+    else await voidAuction(auctionId, "Nginx restarted during the auction.");
+  }
+
+  async function finishWithProof(
+    { watch, log }: NonNullable<AuctionSchedulerOptions["nginx"]>,
+    endTime: Date
+  ) {
+    finalizingSince ??= performance.now();
+    await checkNginx();
+
+    const proven = await saveEndProof(auctionId, watch.sawEnd(endTime) ? endTime : null);
+    const waited = Math.min(performance.now() - finalizingSince, connectedForMs());
+
+    if (!proven && waited >= WAIT_FOR_PROOF_MS) {
+      await voidAuction(auctionId, "Nginx was not seen working across the end.");
+      return;
+    }
+
+    if (waited >= GIVE_UP_MS) {
+      await voidAuction(auctionId, "The result could not be proven in time.");
+      return;
+    }
+
+    // In this order: first nothing is left inside Nginx, then its log is complete.
+    if (proven && watch.isDrained() && (await log.isFullyJudged())) {
+      await closeAuction(auctionId, watch.identity());
     }
   }
 

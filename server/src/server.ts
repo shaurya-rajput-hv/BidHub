@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { Server } from "socket.io";
 
@@ -17,10 +16,15 @@ import {
   initializeSocketEvents,
 } from "./infrastructure/sockets/socket-events.js";
 import { startAuctionScheduler } from "./modules/auction/auction-scheduler.service.js";
-import { createAuctionState } from "./modules/auction/auction-state.js";
+import {
+  createAuctionState,
+  type ClosedAnnouncement,
+} from "./modules/auction/auction-state.js";
 import { findAuction } from "./modules/auction/auction.repository.js";
 import { createAuctionView } from "./modules/auction/auction.service.js";
+import { createNginxWatch } from "./modules/auction/nginx-watch.js";
 import { createBidService } from "./modules/bids/bid.service.js";
+import { createUnansweredLog } from "./modules/bids/unanswered-log.js";
 
 // PostgreSQL's codes for a missing table and a missing column.
 const WRONG_TABLES = new Set(["42P01", "42703"]);
@@ -39,45 +43,51 @@ async function startServer() {
     broadcastAuctionUpdate(auction.id, update)
   );
 
-  let shownStatus = auction.status;
+  let shown = { status: auction.status, endTime: auction.end_time.getTime() };
 
   // Tell viewers once per change, also when its announcement was missed.
   function showStatus(status: string, endTime: Date) {
-    if (status === shownStatus) return;
+    watch?.setEnd(endTime);
+    if (status === shown.status && endTime.getTime() === shown.endTime) return;
 
-    shownStatus = status;
+    shown = { status, endTime: endTime.getTime() };
     broadcastAuctionStatus(auction.id, status, endTime);
-    console.log("Auction is now", status);
+    console.log("Auction is now", status, "and ends at", endTime.toISOString());
   }
 
-  function showClosed(
-    winner: { id: string; name: string } | null,
-    finalPrice: number | null
-  ) {
-    if (shownStatus === "CLOSED") return;
+  function showClosed(result: Pick<ClosedAnnouncement, "status" | "winner" | "finalPrice">) {
+    if (shown.status === result.status) return;
 
-    shownStatus = "CLOSED";
-    broadcastAuctionClosed(auction.id, winner, finalPrice);
-    console.log("Auction CLOSED. Winner:", winner?.id ?? "none");
+    shown.status = result.status;
+    broadcastAuctionClosed(auction.id, result);
+    console.log(`Auction ${result.status}. Winner:`, result.winner?.id ?? "none");
   }
 
-  const serverId = randomUUID(); // new on every start
+  const behindNginx = env.ARRIVAL_CLOCK === "nginx";
+  const watch = behindNginx
+    ? createNginxWatch({ url: env.NGINX_URL, endTime: auction.end_time })
+    : null;
 
   // Hear about every change, whichever server made it, and pass it on to the
   // viewers of this server.
   const control = createControlConnection({
     config: connection,
     auctionId: auction.id,
-    serverId,
     state,
     onBid: updates.addBid,
     onStatus: (news) => showStatus(news.status, new Date(news.endTime)),
-    onClosed: (news) => showClosed(news.winner, news.finalPrice),
+    onClosed: showClosed,
     onRead: (fresh) => {
       updates.catchUp(fresh);
 
       if (fresh.status === "CLOSED") {
-        showClosed(fresh.leadingBidder, fresh.highestBid);
+        showClosed({
+          status: "CLOSED",
+          winner: fresh.leadingBidder,
+          finalPrice: fresh.highestBid,
+        });
+      } else if (fresh.status === "VOID") {
+        showClosed({ status: "VOID", winner: null, finalPrice: null });
       } else {
         showStatus(fresh.status, fresh.endTime);
       }
@@ -119,13 +129,24 @@ async function startServer() {
   });
 
   startAuctionScheduler({
-    serverId,
     bids,
     state,
     connectedForMs: control.connectedForMs,
+    nginx: watch
+      ? {
+          watch,
+          log: createUnansweredLog({
+            path: env.UNANSWERED_LOG,
+            url: env.NGINX_URL,
+            bids,
+          }),
+        }
+      : undefined,
   });
 
-  httpServer.listen(env.PORT, env.HOST, () => {
+  // A burst of bids waits in this queue until Node takes the connections. The
+  // default of 511 is too short for it. The system's own limit (somaxconn) applies too.
+  httpServer.listen({ port: env.PORT, host: env.HOST, backlog: 4_096 }, () => {
     console.log(`BidHub server running on port ${env.PORT}`);
   });
 }

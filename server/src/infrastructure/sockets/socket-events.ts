@@ -1,4 +1,5 @@
 import type { Server } from "socket.io";
+import type { ClosedAnnouncement } from "../../modules/auction/auction-state.js";
 import type { AuctionUpdate } from "./auction-updates.js";
 
 let socketServer: Server | null = null;
@@ -31,12 +32,11 @@ export function broadcastAuctionStatus(
 
 export function broadcastAuctionClosed(
   auctionId: string,
-  winner: { id: string; name: string } | null,
-  finalPrice: number | null
+  { status, winner, finalPrice }: Pick<ClosedAnnouncement, "status" | "winner" | "finalPrice">
 ) {
   socketServer?.to(`auction:${auctionId}`).emit("auction:closed", {
     auctionId,
-    status: "CLOSED",
+    status,
     winner,
     finalPrice,
   });

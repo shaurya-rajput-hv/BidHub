@@ -11,8 +11,10 @@ export function generateToken({ userId, role }: TokenUser): string {
 
 // Check the signature, the expiry and the contents. Tokens from before roles
 // existed are refused, so those users log in again.
-export function verifyToken(token: string): TokenUser {
-  const decoded = jwt.verify(token, env.JWT_SECRET);
+export function verifyToken(token: string, at = new Date()): TokenUser {
+  const decoded = jwt.verify(token, env.JWT_SECRET, {
+    clockTimestamp: Math.floor(at.getTime() / 1_000),
+  });
 
   if (
     typeof decoded === "string" ||

@@ -9,11 +9,13 @@ interface BidHistoryProps {
   onShowOlder: () => void;
 }
 
-const initials = (name: string) =>
-  name.split(" ").map((word) => word[0]).slice(0, 2).join("").toUpperCase();
+// With milliseconds, because they can decide between equal bids.
+const time = new Intl.DateTimeFormat(undefined, {
+  hour: "numeric", minute: "2-digit", second: "2-digit", fractionalSecondDigits: 3,
+});
 
 export function BidHistory({ bids, bidCount, userId, hasOlder, onShowOlder }: BidHistoryProps) {
-  return <section className="card history">
+  return <section className="history">
     <div className="row">
       <h2>Bid history</h2>
       <small>{bidCount === 1 ? "1 bid" : `${bidCount} bids`}</small>
@@ -22,11 +24,9 @@ export function BidHistory({ bids, bidCount, userId, hasOlder, onShowOlder }: Bi
       {bids.map((bid, i) => {
         const mine = bid.bidder.id === userId;
         return <li key={bid.bidNumber} className={i === 0 ? "newest" : undefined}>
-          <span className={mine ? "avatar mine" : "avatar"} aria-hidden="true">{initials(bid.bidder.name)}</span>
-          <span className="bidder">
-            <span>{bid.bidder.name}{mine && " (you)"}</span>
-            <small>{new Date(bid.receivedAt).toLocaleTimeString()}</small>
-          </span>
+          <span className={mine ? "paddle mine" : "paddle"}>#{bid.bidder.number}</span>
+          <span>{bid.bidder.name}{mine && " (you)"}</span>
+          <time dateTime={bid.receivedAt}>{time.format(new Date(bid.receivedAt))}</time>
           <strong>{money(bid.amount)}</strong>
         </li>;
       })}

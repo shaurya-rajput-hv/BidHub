@@ -1,0 +1,24 @@
+:root {
+  color-scheme: light;
+  --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-2xl: 64px;
+  --text-sm: 0.875rem; --text-md: 1rem; --text-lg: 1.2rem; --text-2xl: 1.728rem; --text-3xl: 2.074rem; --text-price: 2.986rem;
+  --dur-micro: 120ms; --dur-long: 900ms; --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+  --color-paper: oklch(97.6% 0.011 88); --color-surface: oklch(99.6% 0.004 88);
+  --color-mint: oklch(94.5% 0.034 160); --color-well: oklch(95% 0.01 120);
+  --color-ink: oklch(21% 0.025 170); --color-ink-2: oklch(31% 0.02 170); --color-muted: oklch(47% 0.024 165);
+  --color-rule: oklch(86.5% 0.022 140);
+  --color-accent: oklch(50% 0.13 160); --color-accent-deep: oklch(42% 0.11 162);
+  --color-accent-soft: oklch(88% 0.08 160); --color-accent-ink: oklch(99% 0.006 160);
+  --color-focus: oklch(45% 0.14 160);
+  --color-error: oklch(50% 0.17 27); --color-error-deep: oklch(42% 0.15 27); --color-error-soft: oklch(95% 0.022 27);
+  --color-scrim: oklch(21% 0.025 170 / 0.5);
+
+  --font-display: "Schibsted Grotesk Variable", ui-sans-serif, sans-serif;
+  --font-body: "Instrument Sans Variable", ui-sans-serif, sans-serif;
+  --tracking-display: -0.03em;
+  --radius-card: 14px; --radius-input: 10px; --radius-pill: 999px;
+  --shadow-card: 0 1px 2px oklch(30% 0.03 165 / 0.08), 0 24px 48px -24px oklch(40% 0.08 165 / 0.35);
+  --container: 74rem; --gutter: 16px;
+}
+@media (min-width: 40rem) { :root { --gutter: 32px; } }

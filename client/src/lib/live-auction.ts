@@ -21,7 +21,7 @@ export type LiveAuctionNews =
   | { type: "status"; status: AuctionStatus; endTime: string }
   | { type: "closed"; result: AuctionClosed };
 
-const ORDER: AuctionStatus[] = ["UPCOMING", "LIVE", "FINALIZING", "CLOSED"];
+const ORDER: AuctionStatus[] = ["UPCOMING", "LIVE", "FINALIZING", "CLOSED", "VOID"];
 
 const isBefore = (a: AuctionStatus, b: AuctionStatus) =>
   ORDER.indexOf(a) < ORDER.indexOf(b);
@@ -40,8 +40,7 @@ export function mergeBids(current: AuctionBid[], incoming: AuctionBid[]) {
   return gap === -1 ? sorted : sorted.slice(0, gap);
 }
 
-// News can arrive twice or in the wrong order. A higher bid count is always
-// newer, and the status only moves forward.
+// News can arrive twice or in the wrong order. A higher version is always newer, and the status only moves forward.
 export function applyNews(state: LiveAuction, news: LiveAuctionNews): LiveAuction {
   if (news.type === "older") {
     const shown = state.shown + PAGE_SIZE;
@@ -55,7 +54,7 @@ export function applyNews(state: LiveAuction, news: LiveAuctionNews): LiveAuctio
 
     if (!known) return { ...state, auction: fresh, bids };
 
-    const prices = fresh.bidCount >= known.bidCount ? fresh : known;
+    const prices = fresh.version >= known.version ? fresh : known;
     const { status, endTime } = isBefore(fresh.status, known.status) ? known : fresh;
     return { ...state, auction: { ...prices, status, endTime }, bids };
   }
@@ -67,7 +66,7 @@ export function applyNews(state: LiveAuction, news: LiveAuctionNews): LiveAuctio
     const { newBids, ...prices } = news.update;
     return {
       ...state,
-      auction: prices.bidCount >= auction.bidCount ? { ...auction, ...prices } : auction,
+      auction: prices.version >= auction.version ? { ...auction, ...prices } : auction,
       bids: mergeBids(state.bids, newBids).slice(0, state.shown),
     };
   }
@@ -81,7 +80,7 @@ export function applyNews(state: LiveAuction, news: LiveAuctionNews): LiveAuctio
     ...state,
     auction: {
       ...auction,
-      status: "CLOSED",
+      status: news.result.status,
       leadingBidder: news.result.winner,
       currentPrice: news.result.finalPrice ?? auction.currentPrice,
     },

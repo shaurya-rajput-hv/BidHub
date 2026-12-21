@@ -23,6 +23,14 @@ function readBoolean(key: string) {
   throw new Error(`${key} must be "true" or "false", not "${value}".`);
 }
 
+const ARRIVAL_CLOCK = parseArrivalClock(process.env.ARRIVAL_CLOCK);
+
+// Behind Nginx, an auction closes only after its servers have checked Nginx and
+// read its log of unanswered bids.
+if (ARRIVAL_CLOCK === "nginx" && !(process.env.NGINX_URL && process.env.UNANSWERED_LOG)) {
+  throw new Error("ARRIVAL_CLOCK=nginx also needs NGINX_URL and UNANSWERED_LOG.");
+}
+
 export const env = {
   PORT: Number(process.env.PORT || 3000),
   // By default only this computer can connect, so nobody can go around Nginx
@@ -39,5 +47,7 @@ export const env = {
   DB_PASSWORD: process.env.DB_PASSWORD!,
   JWT_SECRET: process.env.JWT_SECRET!,
   JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN || "1d",
-  ARRIVAL_CLOCK: parseArrivalClock(process.env.ARRIVAL_CLOCK),
+  ARRIVAL_CLOCK,
+  NGINX_URL: process.env.NGINX_URL ?? "",
+  UNANSWERED_LOG: process.env.UNANSWERED_LOG ?? "",
 };

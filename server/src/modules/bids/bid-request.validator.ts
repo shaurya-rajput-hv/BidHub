@@ -1,7 +1,12 @@
 export interface BidRequest {
+  bidId: string;
   amount: number; // paise
-  confirmSelfOutbid: boolean;
 }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export const isUuid = (value: unknown): value is string =>
+  typeof value === "string" && UUID.test(value);
 
 // Check the shape of a bid sent by the browser.
 export function validateBidRequest(
@@ -11,7 +16,11 @@ export function validateBidRequest(
     return { valid: false, message: "Invalid request body." };
   }
 
-  const { amount, confirmSelfOutbid } = body as Record<string, unknown>;
+  const { bidId, amount } = body as Record<string, unknown>;
+
+  if (!isUuid(bidId)) {
+    return { valid: false, message: "bidId must be a UUID." };
+  }
 
   if (
     typeof amount !== "number" ||
@@ -24,12 +33,5 @@ export function validateBidRequest(
     };
   }
 
-  if (confirmSelfOutbid !== undefined && typeof confirmSelfOutbid !== "boolean") {
-    return { valid: false, message: "confirmSelfOutbid must be a boolean." };
-  }
-
-  return {
-    valid: true,
-    data: { amount, confirmSelfOutbid: confirmSelfOutbid === true },
-  };
+  return { valid: true, data: { bidId: bidId.toLowerCase(), amount } };
 }

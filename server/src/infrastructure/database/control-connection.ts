@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { Client, type ClientConfig } from "pg";
 import type {
@@ -13,6 +12,9 @@ const LOAD_AUCTION = `
   SELECT
     a.status,
     a.end_time,
+    a.version,
+    a.leading_received_at,
+    a.leading_bidder_number,
     a.bid_count,
     a.highest_bid,
     COALESCE(a.highest_bid + a.minimum_increment, a.starting_price) AS minimum_next_bid,
@@ -22,15 +24,9 @@ const LOAD_AUCTION = `
   LEFT JOIN users u ON u.id = a.leading_bidder_id
   WHERE a.id = $1`;
 
-// "I'm alive." PostgreSQL's clock is used for every server, so their own clocks
-// do not matter. A server that is silent for 5 seconds counts as dead.
-const HEARTBEAT = `
-  INSERT INTO servers (id, last_seen) VALUES ($1, clock_timestamp())
-  ON CONFLICT (id) DO UPDATE SET last_seen = clock_timestamp()`;
-
-// Every start uses a new ID, so rows of stopped servers would pile up.
-const FORGET_OLD_SERVERS = `
-  DELETE FROM servers WHERE last_seen < clock_timestamp() - interval '1 hour'`;
+// Rows are numbered without gaps, so the count says which ones are new here.
+const LOAD_SAVED_BIDS = `
+  SELECT bid_id FROM bids WHERE auction_id = $1 AND bid_number > $2`;
 
 export interface ControlConnectionOptions {
   config: ClientConfig;
@@ -40,15 +36,12 @@ export interface ControlConnectionOptions {
   onStatus?: (news: StatusAnnouncement) => void;
   onClosed?: (news: ClosedAnnouncement) => void;
   onRead?: (state: AuctionState) => void; // the real row was read
-  serverId?: string;
-  heartbeatEveryMs?: number;
   reloadEveryMs?: number;
   reconnectAfterMs?: number;
 }
 
 // One connection per server, separate from the bids. It keeps the server's copy
-// of the auction up to date, tells the others that this server is alive, and
-// opens itself again when it breaks.
+// of the auction up to date, and opens itself again when it breaks.
 export function createControlConnection({
   config,
   auctionId,
@@ -57,14 +50,13 @@ export function createControlConnection({
   onStatus,
   onClosed,
   onRead,
-  serverId = randomUUID(), // a restarted server has lost its bids, so it is new
-  heartbeatEveryMs = 1_000,
-  reloadEveryMs = 2_000,
+  reloadEveryMs = 1_000,
   reconnectAfterMs = 500,
 }: ControlConnectionOptions) {
   const stopping = new AbortController();
   let finished: Promise<void> = Promise.resolve();
   let connectedAt: number | null = null;
+  let bidsLoaded = 0;
 
   async function loadAuction(client: Client) {
     const { rows } = await client.query(LOAD_AUCTION, [auctionId]);
@@ -72,18 +64,24 @@ export function createControlConnection({
 
     if (!row) throw new Error(`Auction ${auctionId} does not exist.`);
 
+    // After the row, so that it contains every bid the row knows about.
+    const saved = await client.query(LOAD_SAVED_BIDS, [auctionId, bidsLoaded]);
+    bidsLoaded = Math.max(bidsLoaded, Number(row.bid_count));
+
     const fresh: AuctionState = {
       status: row.status,
       endTime: row.end_time,
+      version: Number(row.version),
       bidCount: Number(row.bid_count),
       highestBid: row.highest_bid === null ? null : Number(row.highest_bid),
       minimumNextBid: Number(row.minimum_next_bid),
       leadingBidder: row.leader_id
-        ? { id: row.leader_id, name: row.leader_name }
+        ? { id: row.leader_id, name: row.leader_name, number: row.leading_bidder_number }
         : null,
+      leadingReceivedAt: row.leading_received_at,
     };
 
-    state.replace(fresh);
+    state.replace(fresh, saved.rows.map((bid) => bid.bid_id));
     onRead?.(fresh);
   }
 
@@ -132,25 +130,16 @@ export function createControlConnection({
       // Listen first and read second, so no bid is missed in between.
       await client.query("LISTEN auction_events");
 
-      await loadAuction(client);
-      await client.query(FORGET_OLD_SERVERS);
-      let loadedAt = performance.now();
-
       while (!stopping.signal.aborted) {
-        await client.query(HEARTBEAT, [serverId]);
+        // Again and again: a message may be lost, and so may the connection.
+        await loadAuction(client);
         connectedAt ??= performance.now();
         onReady();
 
         await Promise.race([
-          delay(heartbeatEveryMs, undefined, { signal: stopping.signal }),
+          delay(reloadEveryMs, undefined, { signal: stopping.signal }),
           closed,
         ]);
-
-        // Read the real row again in case a message was lost.
-        if (performance.now() - loadedAt >= reloadEveryMs) {
-          await loadAuction(client);
-          loadedAt = performance.now();
-        }
       }
     } finally {
       state.clear();

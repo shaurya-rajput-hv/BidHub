@@ -18,7 +18,8 @@ export function authenticate(
       return;
     }
 
-    const decoded = verifyToken(token);
+    // A bid's login must have been valid when the bid arrived: a retry takes time.
+    const decoded = verifyToken(token, res.locals.receivedAt);
 
     req.userId = decoded.userId;
     req.role = decoded.role;

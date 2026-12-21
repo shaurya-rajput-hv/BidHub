@@ -27,12 +27,23 @@ function describeServers(header) {
 
 const bidders = [];
 let minimum;
+let auctionId;
 
 try {
   for (const n of [3, 4]) {
     bidders.push({ name: `Bidder ${n}`, cookie: await login(`bidder${n}@bidhub.test`) });
   }
-  minimum = (await (await fetch(`${API}/auction`)).json()).auction.minimumNextBid;
+  const { auction } = await (await fetch(`${API}/auction`)).json();
+  minimum = auction.minimumNextBid;
+  auctionId = auction.id;
+
+  for (const { cookie } of bidders) {
+    const response = await fetch(`${API}/auction/${auctionId}/registration`, {
+      method: "POST",
+      headers: { cookie },
+    });
+    if (!response.ok) throw new Error(`Could not register (${response.status}).`);
+  }
 } catch (error) {
   console.error("Start the demo first with `npm run demo`.", error.message);
   process.exit(1);
@@ -50,10 +61,10 @@ for (let i = 0; ; i++) {
   count.sent++;
 
   try {
-    const response = await fetch(`${API}/bids`, {
+    const response = await fetch(`${API}/auction/${auctionId}/bids`, {
       method: "POST",
       headers: { "Content-Type": "application/json", cookie },
-      body: JSON.stringify({ amount, confirmSelfOutbid: true }),
+      body: JSON.stringify({ bidId: crypto.randomUUID(), amount }),
     });
     const server = describeServers(response.headers.get("x-answered-by"));
 

@@ -26,8 +26,8 @@ export function EndAuction({ auctionId }: { auctionId: string }) {
     {error && <p role="alert" className="notice bad">{error}</p>}
     {confirming && <ConfirmDialog
       danger
-      title="End the auction now?"
-      text="Bidding stops for everyone, and the highest bid wins. This cannot be undone."
+      title="End the auction early?"
+      text="Bidding stops for everyone in 10 seconds, and the highest bid wins. This cannot be undone."
       confirmLabel="End auction"
       onConfirm={() => void end()}
       onCancel={() => setConfirming(false)}

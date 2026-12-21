@@ -17,8 +17,8 @@ export const connection = {
 export const bidPool = createPool("bid", {
   ...connection,
   max: 5,
-  connectionTimeoutMillis: 5_000,
-  query_timeout: 12_000, // a little longer than PostgreSQL's own limit
+  connectionTimeoutMillis: 1_000,
+  query_timeout: 3_000, // Nginx has long sent the bid elsewhere by then
 });
 
 // Everything else: login, the auction page and the bid history.

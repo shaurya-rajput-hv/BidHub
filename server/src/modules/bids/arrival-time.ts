@@ -16,15 +16,7 @@ export function parseArrivalClock(value: string | undefined): ArrivalClock {
 // Nginx's $msec: seconds since 1970 with milliseconds, like 1797526799.990.
 const NGINX_TIME = /^\d{10}\.\d{3}$/;
 
-export function readArrivalTime(
-  headers: IncomingHttpHeaders,
-  clock: ArrivalClock
-): Date {
-  // The header is ignored here, because a user could have written it.
-  if (clock === "node") return new Date();
-
-  const value = headers["x-received-at"];
-
+export function parseNginxTime(value: unknown): Date {
   // Never guess the time. A missing header means Nginx is set up wrongly.
   if (typeof value !== "string" || !NGINX_TIME.test(value)) {
     throw new Error("X-Received-At is missing or invalid. Check the Nginx setup.");
@@ -32,4 +24,14 @@ export function readArrivalTime(
 
   // Removing the dot turns seconds into whole milliseconds.
   return new Date(Number(value.replace(".", "")));
+}
+
+export function readArrivalTime(
+  headers: IncomingHttpHeaders,
+  clock: ArrivalClock
+): Date {
+  // The header is ignored here, because a user could have written it.
+  if (clock === "node") return new Date();
+
+  return parseNginxTime(headers["x-received-at"]);
 }
